@@ -14,9 +14,10 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
 import { WebView } from 'react-native-webview';
+import { useLocationStore } from '../../../store/useLocationStore';
 import {
     ArrowLeft,
     MapPin,
@@ -42,10 +43,12 @@ import {
     Ticket,
     Tag,
     Check,
+    AlertCircle,
 } from 'lucide-react-native';
 import { GoongService, GoongPlacePrediction, GOONG_MAPTILES_KEY } from '../../../services/goongService';
 import { useAppTheme } from '../../../constants/theme';
 import { useI18n } from '../../../i18n';
+import ServicePaymentMethodCard, { SelectedPaymentMethod } from '../../../components/ServicePaymentMethodCard';
 import GlassBottomBar from '../../../components/GlassBottomBar';
 
 const CATE_ICON = require('../../../../assets/icon-cate/van-chuyen.png');
@@ -144,16 +147,40 @@ export function calculateVoucherDiscount(voucher: VoucherItem, subtotal: number)
 
 export default function VanChuyenJobScreen() {
     const router = useRouter();
+    const localParams = useLocalSearchParams<{ address?: string; lat?: string; lng?: string }>();
+    const savedLocation = useLocationStore((state) => state);
+    const setStoreLocation = useLocationStore((state) => state.setLocation);
     const insets = useSafeAreaInsets();
     const { colors, gradients, shadows, isDark } = useAppTheme();
     const { t, language } = useI18n();
 
-    // Điểm bốc hàng (Điểm A)
-    const [pickupAddress, setPickupAddress] = useState('');
-    const [pickupCoords, setPickupCoords] = useState<Coords | null>(null);
+    // Điểm bốc hàng (Điểm A - Chỉ tự động điền khi bật định vị isAutoLocationEnabled hoặc nhận từ params)
+    const [pickupAddress, setPickupAddress] = useState(
+        localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '')
+    );
+    const [pickupCoords, setPickupCoords] = useState<Coords | null>(
+        (localParams.lat && localParams.lng)
+            ? { lat: parseFloat(localParams.lat), lng: parseFloat(localParams.lng) }
+            : (savedLocation.isAutoLocationEnabled && savedLocation.lat && savedLocation.lng ? { lat: savedLocation.lat, lng: savedLocation.lng } : null)
+    );
     const [pickupPredictions, setPickupPredictions] = useState<GoongPlacePrediction[]>([]);
     const [isSearchingPickup, setIsSearchingPickup] = useState(false);
     const [isLocatingPickup, setIsLocatingPickup] = useState(false);
+
+    useEffect(() => {
+        const initialAddr = localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '');
+        const initialLat = parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 0);
+        const initialLng = parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 0);
+
+        if (initialAddr && !pickupAddress) {
+            setPickupAddress(initialAddr);
+        }
+        if (initialLat && initialLng && !pickupCoords) {
+            setPickupCoords({ lat: initialLat, lng: initialLng });
+            setPickerCoords({ lat: initialLat, lng: initialLng });
+            initialMapCoordsRef.current = { lat: initialLat, lng: initialLng };
+        }
+    }, [localParams.address, localParams.lat, localParams.lng, savedLocation.isAutoLocationEnabled]);
 
     // Điểm hạ hàng (Điểm B)
     const [dropoffAddress, setDropoffAddress] = useState('');
@@ -325,6 +352,9 @@ export default function VanChuyenJobScreen() {
     const [selectedVoucher, setSelectedVoucher] = useState<VoucherItem | null>(null);
     const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
     const [voucherInputCode, setVoucherInputCode] = useState('');
+
+    // Phương thức thanh toán (Theo đặc tả PhuongThucThanhToanTrenFormDichVu.md)
+    const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<SelectedPaymentMethod | null>(null);
 
     const handleHelperWageChange = (text: string) => {
         const raw = text.replace(/\D/g, '');
@@ -549,7 +579,7 @@ export default function VanChuyenJobScreen() {
     }, []);
 
     // 2. Chức năng Mở Bản Đồ Chọn Điểm - Mở tức thì 0ms, không bắt người dùng chờ GPS
-    const webViewRef = useRef<WebView>(null);
+    const webViewRef = useRef<any>(null);
 
     const handleOpenMapPicker = (target: 'pickup' | 'dropoff') => {
         setPickerTarget(target);
@@ -883,6 +913,28 @@ export default function VanChuyenJobScreen() {
             Alert.alert(t('common.error'), 'Vui lòng nhập hoặc chọn Điểm bốc hàng (Điểm A)');
             return;
         }
+
+        // RÀNG BUỘC SỐ DƯ VÍ JOBFLASH KHI TÌM THỢ
+        if (selectedPaymentMethod?.type === 'WALLET' || selectedPaymentMethod?.id === 'WALLET') {
+            const isInsufficient = selectedPaymentMethod.isInsufficient ||
+                (selectedPaymentMethod.walletBalance !== undefined && selectedPaymentMethod.walletBalance < grandTotal);
+            if (isInsufficient) {
+                const bal = selectedPaymentMethod.walletBalance ?? 0;
+                const deficit = Math.max(0, grandTotal - bal);
+                Alert.alert(
+                    'Số dư Ví JobFlash không đủ',
+                    `Số dư Ví JobFlash hiện tại (${bal.toLocaleString('vi-VN')} đ) không đủ để thanh toán cho đơn dịch vụ này (${grandTotal.toLocaleString('vi-VN')} đ). Còn thiếu ${deficit.toLocaleString('vi-VN')} đ.\n\nVui lòng nạp thêm tiền vào ví hoặc chọn phương thức thanh toán khác trước khi tìm thợ.`,
+                    [
+                        { text: 'Đổi phương thức', style: 'cancel' },
+                        {
+                            text: '+ Nạp tiền ngay',
+                            onPress: () => router.push('/(shared)/payment-methods'),
+                        },
+                    ]
+                );
+                return;
+            }
+        }
         if (!dropoffAddress.trim()) {
             Alert.alert(t('common.error'), 'Vui lòng nhập hoặc chọn Điểm giao hàng (Điểm B)');
             return;
@@ -904,6 +956,7 @@ export default function VanChuyenJobScreen() {
             `Phương tiện: ${vehicleDisplayLabel} (${vehiclePrice.toLocaleString('vi-VN')} đ)`,
             `Phụ bốc xếp: ${helpersCount === 0 ? 'Tự khiêng (0 đ)' : `${helpersCount} người (${helperTotalFee.toLocaleString('vi-VN')} đ)`}`,
             selectedVoucher && voucherDiscount > 0 ? `Ưu đãi (${selectedVoucher.code}): -${voucherDiscount.toLocaleString('vi-VN')} đ` : null,
+            `Phương thức thanh toán: ${selectedPaymentMethod?.title || 'Tiền mặt'}`,
             transportNote.trim() ? `Ghi chú: ${transportNote.trim()}` : null,
         ].filter(Boolean).join('\n• ');
 
@@ -915,8 +968,26 @@ export default function VanChuyenJobScreen() {
                 {
                     text: 'Tìm xe & thợ ngay',
                     onPress: () => {
-                        Alert.alert('Thành công', 'Yêu cầu vận chuyển của bạn đã được phát sóng tới các tài xế quanh khu vực!');
-                        router.replace('/(requester)');
+                        const finalLat = pickupCoords?.lat || pickerCoords.lat || savedLocation.lat;
+                        const finalLng = pickupCoords?.lng || pickerCoords.lng || savedLocation.lng;
+                        const finalAddress = pickupAddress.trim() || savedLocation.address || 'Điểm đón';
+                        setStoreLocation(finalAddress, finalLat, finalLng);
+
+                        router.push({
+                            pathname: '/(requester)/radar',
+                            params: {
+                                address: finalAddress,
+                                lat: String(finalLat),
+                                lng: String(finalLng),
+                                workersCount: String(helpersCount > 0 ? helpersCount + 1 : 1),
+                                category: 'van-chuyen',
+                                isScanning: 'true',
+                                totalPrice: String(grandTotal),
+                                paymentMethod: selectedPaymentMethod?.type || 'CASH',
+                                paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
+                                jobNote: transportNote || '',
+                            },
+                        });
                     },
                 },
             ]
@@ -1856,6 +1927,14 @@ export default function VanChuyenJobScreen() {
                         </View>
                     </TouchableOpacity>
 
+                    {/* KHỐI CHỌN PHƯƠNG THỨC THANH TOÁN (THEO ĐẶC TẢ PhuongThucThanhToanTrenFormDichVu.md) */}
+                    <ServicePaymentMethodCard
+                        totalAmount={grandTotal}
+                        categoryKey="van-chuyen"
+                        selectedMethod={selectedPaymentMethod}
+                        onSelectMethod={setSelectedPaymentMethod}
+                    />
+
                     {/* KHỐI 5: TỔNG DỰ TOÁN CƯỚC PHÍ & NÚT ĐĂNG VIỆC */}
                     <View
                         style={[
@@ -1959,6 +2038,28 @@ export default function VanChuyenJobScreen() {
                                         </Text>
                                     </View>
                                 )}
+                            </View>
+                        )}
+
+                        {/* Cảnh báo số dư ví JobFlash không đủ */}
+                        {selectedPaymentMethod?.isInsufficient && (
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#fef2f2',
+                                    padding: 10,
+                                    borderRadius: 12,
+                                    borderWidth: 1,
+                                    borderColor: '#fca5a5',
+                                    marginTop: 10,
+                                }}
+                            >
+                                <AlertCircle size={15} color="#ef4444" />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#991b1b', flex: 1 }}>
+                                    Số dư Ví JobFlash không đủ để tìm thợ. Vui lòng nạp thêm tiền.
+                                </Text>
                             </View>
                         )}
 
@@ -2127,7 +2228,7 @@ export default function VanChuyenJobScreen() {
                             javaScriptEnabled={true}
                             domStorageEnabled={true}
                             scrollEnabled={false}
-                            onMessage={(event) => {
+                            onMessage={(event: any) => {
                                 try {
                                     const data = JSON.parse(event.nativeEvent.data);
                                     if (data.type === 'LOCATION_CHANGED') {

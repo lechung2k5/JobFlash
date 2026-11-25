@@ -657,7 +657,13 @@ export default function ProfileScreen() {
                                     <TouchableOpacity
                                         key={idx}
                                         activeOpacity={0.8}
-                                        onPress={() => Alert.alert(item.label, language === 'vi' ? 'Tính năng đang hoạt động bình thường.' : 'Feature is operational.')}
+                                        onPress={() => {
+                                            if (item.label === t('profile.paymentAndWallet')) {
+                                                router.push('/(shared)/payment-methods');
+                                            } else {
+                                                Alert.alert(item.label, language === 'vi' ? 'Tính năng đang hoạt động bình thường.' : 'Feature is operational.');
+                                            }
+                                        }}
                                         style={[
                                             {
                                                 padding: 16,

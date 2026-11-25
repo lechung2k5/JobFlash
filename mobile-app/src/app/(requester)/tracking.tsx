@@ -1,311 +1,1927 @@
-import React from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, Linking } from 'react-native';
-import { Image } from 'expo-image';
-import { SafeAreaView } from 'react-native-safe-area-context';
+import React, { useState, useRef, useMemo, useEffect } from 'react';
+import {
+    View,
+    Text,
+    TouchableOpacity,
+    ScrollView,
+    Alert,
+    Linking,
+    Modal,
+    TextInput,
+    Animated,
+    StyleSheet,
+    ActivityIndicator,
+} from 'react-native';
+import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { ArrowLeft, MessageSquare, Phone, MapPin, Flag, Star, Navigation } from 'lucide-react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { WebView } from 'react-native-webview';
+import {
+    ArrowLeft,
+    MessageSquare,
+    Phone,
+    MapPin,
+    Flag,
+    Star,
+    Navigation,
+    CheckCircle2,
+    Clock,
+    Wrench,
+    Info,
+    X,
+    ChevronUp,
+    ChevronDown,
+    FileText,
+    ShieldCheck,
+    AlertTriangle,
+    Check,
+    RotateCcw,
+    Crosshair,
+    Zap,
+    Briefcase,
+    Calendar,
+    CreditCard,
+    ClipboardList,
+} from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
-import { GoongService } from '../../services/goongService';
+import { GOONG_MAPTILES_KEY } from '../../services/goongService';
 import GlassBottomBar from '../../components/GlassBottomBar';
+import { useJobTrackingStore, TrackingWorker } from '../../store/useJobTrackingStore';
 
 export default function RequesterTrackingScreen() {
     const router = useRouter();
-    const { colors, gradients, shadows } = useAppTheme();
+    const localParams = useLocalSearchParams<{
+        totalPrice?: string;
+        paymentMethod?: string;
+        category?: string;
+        address?: string;
+    }>();
+    const insets = useSafeAreaInsets();
+    const { colors, gradients, shadows, isDark } = useAppTheme();
     const { t, language } = useI18n();
 
-    const workers = [
-        { name: 'Lê Chung', star: '5.0', status: language === 'vi' ? 'Đang di chuyển (500m)' : 'En route (500m)', statusColor: '#d97706', phone: '0912345678', initials: 'LC' },
-        { name: 'Trần Nam', star: '4.9', status: language === 'vi' ? 'Đã có mặt tại địa điểm' : 'Arrived at location', statusColor: '#16a34a', phone: '0987654321', initials: 'TN' },
-        { name: 'Hoàng Huy', star: '5.0', status: language === 'vi' ? 'Đang làm việc tại sảnh' : 'Working on site', statusColor: colors.primary, phone: '0901234567', initials: 'HH' },
-    ];
+    // Store quản lý đơn hàng
+    const activeJob = useJobTrackingStore((state) => state.activeJob);
+    const completedJobs = useJobTrackingStore((state) => state.completedJobs);
+    const setStep = useJobTrackingStore((state) => state.setStep);
+    const completeJob = useJobTrackingStore((state) => state.completeJob);
+    const cancelJob = useJobTrackingStore((state) => state.cancelJob);
+    const resetToDemoActiveJob = useJobTrackingStore((state) => state.resetToDemoActiveJob);
 
-    const handleCall = (worker: typeof workers[0]) => {
+    // Đồng bộ số tiền chính xác từ Form / Radar nếu được truyền qua params
+    useEffect(() => {
+        if (localParams.totalPrice) {
+            const parsed = parseFloat(localParams.totalPrice);
+            if (!isNaN(parsed) && parsed > 0) {
+                useJobTrackingStore.setState((state) => {
+                    if (state.activeJob && state.activeJob.totalPrice !== parsed) {
+                        return { activeJob: { ...state.activeJob, totalPrice: parsed } };
+                    }
+                    return {};
+                });
+            }
+        }
+    }, [localParams.totalPrice]);
+
+    // Quản lý trạng thái mở rộng/thu gọn của Bottom-Sheet (2 mức)
+    const [isSheetExpanded, setIsSheetExpanded] = useState<boolean>(false);
+
+    // Modal Xem chi tiết yêu cầu công việc
+    const [showDetailsModal, setShowDetailsModal] = useState<boolean>(false);
+
+    // Modal Nghiệm thu & Thanh toán cuối cùng
+    const [showSettlementModal, setShowSettlementModal] = useState<boolean>(false);
+    const [materialCostInput, setMaterialCostInput] = useState<string>('');
+
+    // Modal Hủy công việc
+    const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
+    const [cancelReason, setCancelReason] = useState<string>('Thay đổi kế hoạch đột xuất');
+
+    // Modal Lịch sử công việc đã hoàn thành
+    const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
+
+    const webViewRef = useRef<any>(null);
+
+    // Tự động thu phóng vừa đủ các điểm trên bản đồ (Fit Bounds)
+    const handleFitBounds = () => {
+        if (webViewRef.current) {
+            webViewRef.current.injectJavaScript(`
+                if (window.fitBoundsToAll) {
+                    window.fitBoundsToAll();
+                }
+                true;
+            `);
+        }
+    };
+
+    // Xử lý gọi điện cho thợ
+    const handleCall = (worker: TrackingWorker) => {
         Alert.alert(
-            t('chat.callOptionTitle'),
-            `${t('chat.callOptionSubtitle')} (${worker.name})`,
+            language === 'vi' ? 'Liên hệ nhân sự' : 'Contact Worker',
+            `${worker.name} • ${worker.phone}`,
             [
                 {
-                    text: t('chat.appCall'),
-                    onPress: () => router.push({
-                        pathname: '/(shared)/call',
-                        params: { name: worker.name, role: 'Đối Tác Thợ', phone: worker.phone },
-                    }),
+                    text: language === 'vi' ? 'Gọi qua App JobFlash' : 'JobFlash Call',
+                    onPress: () =>
+                        router.push({
+                            pathname: '/(shared)/call',
+                            params: { name: worker.name, role: 'Đối Tác Thợ', phone: worker.phone },
+                        }),
                 },
                 {
-                    text: t('chat.phoneCall'),
-                    onPress: () => Linking.openURL(`tel:${worker.phone}`),
+                    text: language === 'vi' ? 'Gọi điện thoại trực tiếp' : 'Phone Call',
+                    onPress: () => Linking.openURL(`tel:${worker.phone.replace(/\\s+/g, '')}`),
                 },
-                { text: t('common.cancel'), style: 'cancel' },
+                { text: language === 'vi' ? 'Hủy' : 'Cancel', style: 'cancel' },
             ]
         );
     };
 
-    const handleFinishJob = () => {
+    // Xử lý mở Chat
+    const handleOpenChat = () => {
+        router.push('/(shared)/chat');
+    };
+
+    // Xác nhận nghiệm thu & Thanh toán cuối cùng
+    const handleConfirmSettlement = () => {
+        const addedMaterial = parseInt(materialCostInput.replace(/[^0-9]/g, ''), 10) || 0;
+        completeJob(5, addedMaterial);
+        setShowSettlementModal(false);
+
+        // Chuyển sang màn hình đánh giá nhân sự 1-5 sao
+        router.push('/(requester)/rating');
+    };
+
+    // Xác nhận hủy công việc
+    const handleConfirmCancel = () => {
+        cancelJob(cancelReason);
+        setShowCancelModal(false);
         Alert.alert(
-            language === 'vi' ? 'Nghiệm thu ca việc' : 'Complete Gig',
-            language === 'vi' ? 'Bạn có muốn đánh giá chất lượng thợ không?' : 'Would you like to rate the workers?',
-            [
-                { text: language === 'vi' ? 'Để sau' : 'Later', onPress: () => router.replace('/(requester)') },
-                { text: language === 'vi' ? 'Đánh giá ngay' : 'Rate now', onPress: () => router.push('/(requester)/rating') },
-            ]
+            language === 'vi' ? 'Đã hủy công việc' : 'Job Cancelled',
+            language === 'vi'
+                ? 'Công việc đã được hủy thành công. Số tiền tạm giữ đã được bảo lưu hoàn trả 100% vào Ví JobFlash của bạn.'
+                : 'Job cancelled successfully. Your hold amount has been refunded to JobFlash Wallet.'
         );
     };
 
-    return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-            <View style={{ flex: 1, justifyContent: 'space-between' }}>
-                {/* Top Header */}
-                <View
-                    style={{
-                        padding: 16,
-                        borderBottomWidth: 1,
-                        borderColor: colors.border,
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        justifyContent: 'space-between',
-                        backgroundColor: colors.surface,
-                        zIndex: 10,
-                    }}
-                >
-                    <TouchableOpacity
-                        onPress={() => {
-                            if (router.canGoBack()) {
-                                router.back();
-                            } else {
-                                router.replace('/(requester)');
-                            }
+    // HTML Bản đồ Goong Maps tương tác Live với 100% Markers
+    const goongMapHtml = useMemo(() => {
+        if (!activeJob) return '';
+
+        const styleUrl = isDark
+            ? `https://tiles.goong.io/assets/goong_map_dark.json?api_key=${GOONG_MAPTILES_KEY}`
+            : `https://tiles.goong.io/assets/goong_map_web.json?api_key=${GOONG_MAPTILES_KEY}`;
+
+        const destLat = activeJob.lat || 10.8031;
+        const destLng = activeJob.lng || 106.6784;
+        const workers = activeJob.workers || [];
+
+        const destTitle = activeJob.address || 'Sảnh Diamond, White Palace';
+
+        return `<!DOCTYPE html>
+<html>
+<head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+    <script src="https://cdn.jsdelivr.net/npm/maplibre-gl@2.4.0/dist/maplibre-gl.js"></script>
+    <link href="https://cdn.jsdelivr.net/npm/maplibre-gl@2.4.0/dist/maplibre-gl.css" rel="stylesheet" />
+    <style>
+        * { box-sizing: border-box; margin: 0; padding: 0; -webkit-touch-callout: none; -webkit-user-select: none; user-select: none; }
+        body, html { width: 100%; height: 100%; overflow: hidden; background-color: ${isDark ? '#0f172a' : '#f8fafc'}; }
+        #map { position: absolute; top: 0; bottom: 0; left: 0; right: 0; width: 100%; height: 100%; }
+
+        /* Marker Điểm đến */
+        .dest-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+            cursor: pointer;
+        }
+        .dest-icon {
+            width: 40px;
+            height: 40px;
+            border-radius: 20px;
+            background: linear-gradient(135deg, #2563eb, #1d4ed8);
+            border: 3px solid #ffffff;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 14px rgba(37, 99, 235, 0.5);
+            color: #ffffff;
+            font-size: 18px;
+        }
+        .dest-label {
+            margin-top: 4px;
+            padding: 4px 10px;
+            background: ${isDark ? '#1e293b' : '#ffffff'};
+            color: ${isDark ? '#f8fafc' : '#0f172a'};
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 11px;
+            font-weight: 700;
+            border-radius: 8px;
+            box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+            border: 1px solid ${isDark ? 'rgba(255,255,255,0.1)' : 'rgba(0,0,0,0.08)'};
+            white-space: nowrap;
+            max-width: 180px;
+            overflow: hidden;
+            text-overflow: ellipsis;
+        }
+
+        /* Marker Thợ đang di chuyển */
+        .worker-enroute-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .worker-enroute-avatar {
+            width: 38px;
+            height: 38px;
+            border-radius: 19px;
+            background: #d97706;
+            border: 3px solid #ffffff;
+            color: #ffffff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 13px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(217, 119, 6, 0.45);
+        }
+        .worker-enroute-badge {
+            margin-top: 3px;
+            padding: 2px 7px;
+            background: #d97706;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 800;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            white-space: nowrap;
+        }
+
+        /* Marker Thợ đã đến / Đang làm việc */
+        .worker-arrived-marker {
+            display: flex;
+            flex-direction: column;
+            align-items: center;
+        }
+        .worker-arrived-avatar {
+            width: 38px;
+            height: 38px;
+            border-radius: 19px;
+            background: #16a34a;
+            border: 3px solid #ffffff;
+            color: #ffffff;
+            font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif;
+            font-size: 13px;
+            font-weight: 800;
+            display: flex;
+            align-items: center;
+            justify-content: center;
+            box-shadow: 0 4px 12px rgba(22, 163, 74, 0.45);
+        }
+        .worker-working-avatar {
+            background: #2563eb;
+            box-shadow: 0 4px 12px rgba(37, 99, 235, 0.45);
+        }
+        .worker-arrived-badge {
+            margin-top: 3px;
+            padding: 2px 7px;
+            background: #16a34a;
+            color: #ffffff;
+            font-size: 10px;
+            font-weight: 800;
+            border-radius: 6px;
+            box-shadow: 0 2px 6px rgba(0,0,0,0.15);
+            white-space: nowrap;
+        }
+        .worker-working-badge {
+            background: #2563eb;
+        }
+    </style>
+</head>
+<body>
+    <div id="map"></div>
+    <script>
+        const map = new maplibregl.Map({
+            container: 'map',
+            style: '${styleUrl}',
+            center: [${destLng}, ${destLat}],
+            zoom: 15.2,
+            attributionControl: false
+        });
+
+        // Tọa độ điểm đến
+        const destCoord = [${destLng}, ${destLat}];
+
+        // Tạo điểm đến Marker
+        const destEl = document.createElement('div');
+        destEl.className = 'dest-marker';
+        destEl.innerHTML = '<div class="dest-icon">🚩</div><div class="dest-label">${destTitle.replace(/'/g, "\\\\'")}</div>';
+        new maplibregl.Marker({ element: destEl })
+            .setLngLat(destCoord)
+            .addTo(map);
+
+        const allCoords = [destCoord];
+
+        // 100% Nhân sự hiển thị trên bản đồ
+        ${workers
+            .map((w, idx) => {
+                const isEnRoute = w.statusType === 'en_route';
+                const isWorking = w.statusType === 'working';
+                return `
+            const wCoord_${idx} = [${w.lng}, ${w.lat}];
+            allCoords.push(wCoord_${idx});
+
+            const wEl_${idx} = document.createElement('div');
+            ${
+                isEnRoute
+                    ? `
+                wEl_${idx}.className = 'worker-enroute-marker';
+                wEl_${idx}.innerHTML = '<div class="worker-enroute-avatar">${w.initials}</div><div class="worker-enroute-badge">${w.distanceText || '500m'} • ~3p</div>';
+            `
+                    : `
+                wEl_${idx}.className = 'worker-arrived-marker';
+                wEl_${idx}.innerHTML = '<div class="worker-arrived-avatar ${isWorking ? 'worker-working-avatar' : ''}">${w.initials}</div><div class="worker-arrived-badge ${isWorking ? 'worker-working-badge' : ''}">${w.distanceText || 'Tại điểm'}</div>';
+            `
+            }
+            new maplibregl.Marker({ element: wEl_${idx} })
+                .setLngLat(wCoord_${idx})
+                .addTo(map);
+        `;
+            })
+            .join('\n')}
+
+        // Thêm đường chỉ dẫn nét đứt từ thợ đang di chuyển tới điểm hẹn
+        map.on('load', () => {
+            ${workers
+                .filter((w) => w.statusType === 'en_route')
+                .map((w, idx) => `
+                map.addSource('route-line-${idx}', {
+                    'type': 'geojson',
+                    'data': {
+                        'type': 'Feature',
+                        'properties': {},
+                        'geometry': {
+                            'type': 'LineString',
+                            'coordinates': [
+                                [${w.lng}, ${w.lat}],
+                                destCoord
+                            ]
+                        }
+                    }
+                });
+
+                map.addLayer({
+                    'id': 'route-line-layer-${idx}',
+                    'type': 'line',
+                    'source': 'route-line-${idx}',
+                    'layout': {
+                        'line-join': 'round',
+                        'line-cap': 'round'
+                    },
+                    'paint': {
+                        'line-color': '#2563eb',
+                        'line-width': 3,
+                        'line-dasharray': [2, 2]
+                    }
+                });
+            `)
+                .join('\n')}
+        });
+
+        // Hàm thu phóng tự động bao quát tất cả các điểm
+        window.fitBoundsToAll = function() {
+            if (allCoords.length === 0) return;
+            let minLng = allCoords[0][0], maxLng = allCoords[0][0];
+            let minLat = allCoords[0][1], maxLat = allCoords[0][1];
+
+            allCoords.forEach(c => {
+                if (c[0] < minLng) minLng = c[0];
+                if (c[0] > maxLng) maxLng = c[0];
+                if (c[1] < minLat) minLat = c[1];
+                if (c[1] > maxLat) maxLat = c[1];
+            });
+
+            map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
+                padding: { top: 120, bottom: 260, left: 50, right: 50 },
+                maxZoom: 16.5,
+                duration: 900
+            });
+        };
+
+        // Chạy lần đầu sau khi bản đồ tải xong
+        map.on('load', () => {
+            setTimeout(window.fitBoundsToAll, 400);
+        });
+    </script>
+</body>
+</html>`;
+    }, [activeJob, isDark]);
+
+    // TÍNH TOÁN BƯỚC VÀ TRẠNG THÁI NGHIỆM THU
+    const currentStep = activeJob ? activeJob.currentStep : 1;
+    // Điều kiện sẵn sàng nghiệm thu: Bước 3 ("Đang làm") hoặc tất cả nhân sự đã có mặt tại điểm
+    const canApprove =
+        activeJob &&
+        (activeJob.currentStep >= 3 ||
+            activeJob.workers.every((w) => w.statusType === 'arrived' || w.statusType === 'working'));
+
+    const enRouteCount = activeJob
+        ? activeJob.workers.filter((w) => w.statusType === 'en_route').length
+        : 0;
+    const arrivedCount = activeJob
+        ? activeJob.workers.filter((w) => w.statusType !== 'en_route').length
+        : 0;
+
+    // ==========================================
+    // 1. GIAO DIỆN KHI CHƯA CÓ VIỆC (IDLE / EMPTY STATE)
+    // ==========================================
+    if (!activeJob) {
+        return (
+            <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+                <View style={{ flex: 1, justifyContent: 'space-between' }}>
+                    {/* Header Idle State */}
+                    <View
+                        style={{
+                            paddingHorizontal: 20,
+                            paddingVertical: 16,
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            justifyContent: 'space-between',
+                            borderBottomWidth: 1,
+                            borderColor: colors.border,
+                            backgroundColor: colors.surface,
                         }}
-                        style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}
-                        hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                     >
-                        <ArrowLeft size={20} color={colors.text} />
-                    </TouchableOpacity>
-                    <View style={{ alignItems: 'center' }}>
-                        <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
-                            {language === 'vi' ? 'Tiến độ thực hiện công việc' : 'Gig Progress Tracking'}
+                        <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }}>
+                            {language === 'vi' ? 'Tiến độ công việc' : 'Job Progress'}
                         </Text>
-                        <Text style={{ fontSize: 11, color: '#16a34a', fontWeight: '700' }}>
-                            {language === 'vi' ? 'Đang diễn ra • 3 nhân sự' : 'In Progress • 3 workers'}
-                        </Text>
+                        <TouchableOpacity
+                            activeOpacity={0.75}
+                            onPress={() => setShowHistoryModal(true)}
+                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        >
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>
+                                {language === 'vi' ? 'Lịch sử đơn' : 'History'}
+                            </Text>
+                        </TouchableOpacity>
                     </View>
-                    <TouchableOpacity
-                        onPress={() => router.push('/(shared)/chat')}
-                        style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' }}
-                    >
-                        <MessageSquare size={18} color={colors.primary} />
-                    </TouchableOpacity>
-                </View>
 
-                {/* Bản đồ Goong Maps & Vị trí thợ thời gian thực */}
-                <View style={{ flex: 1, backgroundColor: colors.surfaceContainer, position: 'relative', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
-                    <Image
-                        source={{ uri: GoongService.getStaticMapUrl(10.8031, 106.6784, 15, 800, 600) }}
-                        style={{ position: 'absolute', inset: 0, opacity: 0.88 }}
-                        contentFit="cover"
+                    {/* Khối Empty State trung tâm */}
+                    <ScrollView
+                        contentContainerStyle={{
+                            flexGrow: 1,
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            paddingHorizontal: 28,
+                            paddingBottom: 40,
+                        }}
+                    >
+                        <View
+                            style={[
+                                {
+                                    width: 100,
+                                    height: 100,
+                                    borderRadius: 50,
+                                    backgroundColor: colors.primaryContainer + '20',
+                                    borderWidth: 1.5,
+                                    borderColor: colors.primary + '30',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginBottom: 20,
+                                },
+                                shadows.card,
+                            ]}
+                        >
+                            <ClipboardList size={48} color={colors.primary} />
+                        </View>
+
+                        <Text
+                            style={{
+                                fontSize: 18,
+                                fontWeight: '800',
+                                color: colors.text,
+                                textAlign: 'center',
+                                marginBottom: 8,
+                            }}
+                        >
+                            {language === 'vi'
+                                ? 'Hiện chưa có công việc nào đang diễn ra'
+                                : 'No Active Job In Progress'}
+                        </Text>
+
+                        <Text
+                            style={{
+                                fontSize: 13,
+                                color: colors.textSecondary,
+                                textAlign: 'center',
+                                lineHeight: 20,
+                                marginBottom: 28,
+                            }}
+                        >
+                            {language === 'vi'
+                                ? 'Các công việc bạn đã đặt và đội ngũ thợ đang thực hiện sẽ hiển thị trực tiếp tại đây để bạn dễ dàng theo dõi.'
+                                : 'Your active service orders and live worker progress will appear here for easy monitoring.'}
+                        </Text>
+
+                        {/* Cụm nút điều hướng */}
+                        <View style={{ width: '100%', gap: 12 }}>
+                            {/* Nút chính: Đặt dịch vụ ngay */}
+                            <TouchableOpacity
+                                activeOpacity={0.88}
+                                onPress={() => router.replace('/(requester)')}
+                                style={[
+                                    {
+                                        width: '100%',
+                                        borderRadius: 16,
+                                        overflow: 'hidden',
+                                    },
+                                    shadows.electricGlow,
+                                ]}
+                            >
+                                <LinearGradient
+                                    colors={gradients.electric}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{
+                                        paddingVertical: 14,
+                                        alignItems: 'center',
+                                        flexDirection: 'row',
+                                        justifyContent: 'center',
+                                        gap: 8,
+                                    }}
+                                >
+                                    <Zap size={18} color="#ffffff" fill="#ffffff" />
+                                    <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '800' }}>
+                                        {language === 'vi' ? 'Đặt dịch vụ ngay' : 'Book a Service Now'}
+                                    </Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
+
+                            {/* Nút phụ: Xem lịch sử công việc đã hoàn thành */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setShowHistoryModal(true)}
+                                style={{
+                                    width: '100%',
+                                    paddingVertical: 13,
+                                    borderRadius: 16,
+                                    backgroundColor: colors.surface,
+                                    borderWidth: 1.2,
+                                    borderColor: colors.border,
+                                    alignItems: 'center',
+                                }}
+                            >
+                                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
+                                    {language === 'vi'
+                                        ? 'Xem lịch sử công việc đã hoàn thành'
+                                        : 'View Completed Job History'}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {/* Nút kiểm thử: Kích hoạt đơn demo (#JF-2048) */}
+                            <TouchableOpacity
+                                activeOpacity={0.75}
+                                onPress={resetToDemoActiveJob}
+                                style={{
+                                    marginTop: 8,
+                                    paddingVertical: 8,
+                                    alignItems: 'center',
+                                }}
+                            >
+                                <Text
+                                    style={{
+                                        fontSize: 12,
+                                        fontWeight: '700',
+                                        color: colors.primary,
+                                        textDecorationLine: 'underline',
+                                    }}
+                                >
+                                    {language === 'vi'
+                                        ? '⚡ Kích hoạt đơn đang chạy demo (#JF-2048)'
+                                        : '⚡ Activate Demo Active Job (#JF-2048)'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </ScrollView>
+
+                    {/* Modal Lịch sử công việc */}
+                    {renderHistoryModal()}
+
+                    <GlassBottomBar />
+                </View>
+            </SafeAreaView>
+        );
+    }
+
+    // ==========================================
+    // 2. GIAO DIỆN CÓ CÔNG VIỆC ĐANG DIỄN RA (ACTIVE JOB STATE)
+    // ==========================================
+    return (
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }} edges={['top']}>
+            <View style={{ flex: 1 }}>
+                {/* =======================================================
+                    LỚP 2: BẢN ĐỒ THEO DÕI TRỰC TIẾP (GOONG MAPS LIVE)
+                ======================================================= */}
+                <View style={StyleSheet.absoluteFill}>
+                    <WebView
+                        ref={webViewRef}
+                        source={{ html: goongMapHtml }}
+                        style={{ flex: 1 }}
+                        javaScriptEnabled
+                        domStorageEnabled
+                        scrollEnabled={false}
                     />
 
-                    {/* Huy hiệu Goong Maps */}
+                    {/* Huy hiệu GOONG MAPS LIVE */}
                     <View
                         style={{
                             position: 'absolute',
-                            top: 14,
-                            left: 14,
+                            top: 130,
+                            left: 16,
                             flexDirection: 'row',
                             alignItems: 'center',
-                            backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.9)' : 'rgba(255, 255, 255, 0.92)',
                             paddingHorizontal: 10,
                             paddingVertical: 5,
                             borderRadius: 10,
                             borderWidth: 1,
-                            borderColor: 'rgba(255,255,255,0.15)',
+                            borderColor: colors.border,
+                            zIndex: 10,
                         }}
                     >
                         <Navigation size={12} color="#38bdf8" style={{ marginRight: 5 }} />
-                        <Text style={{ fontSize: 10, fontWeight: '800', color: '#38bdf8', letterSpacing: 0.6 }}>
+                        <Text style={{ fontSize: 10, fontWeight: '800', color: colors.primary, letterSpacing: 0.6 }}>
                             GOONG MAPS LIVE
                         </Text>
                     </View>
 
-                    {/* Destination Marker */}
-                    <View style={{ alignItems: 'center', marginTop: -40 }}>
-                        <View style={[{ padding: 12, borderRadius: 18, backgroundColor: colors.secondary }, shadows.electricGlow]}>
-                            <Flag size={22} color="#ffffff" />
-                        </View>
-                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, marginTop: 6, borderRadius: 8, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border }}>
-                            <Text style={{ fontSize: 11, color: colors.text, fontWeight: '700' }}>
-                                Sảnh Diamond, White Palace
+                    {/* NÚT THU PHÓNG VỪA ĐỦ (FIT BOUNDS BUTTON) */}
+                    <TouchableOpacity
+                        activeOpacity={0.85}
+                        onPress={handleFitBounds}
+                        style={[
+                            {
+                                position: 'absolute',
+                                right: 16,
+                                bottom: isSheetExpanded ? 460 : 330,
+                                width: 44,
+                                height: 44,
+                                borderRadius: 22,
+                                backgroundColor: isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                zIndex: 20,
+                            },
+                            shadows.floating,
+                        ]}
+                    >
+                        <Crosshair size={22} color={colors.primary} />
+                    </TouchableOpacity>
+                </View>
+
+                {/* =======================================================
+                    LỚP 1: HEADER NỔI & THANH TIẾN TRÌNH 4 BƯỚC (TOP OVERLAY)
+                ======================================================= */}
+                <View
+                    style={{
+                        paddingHorizontal: 14,
+                        paddingTop: 4,
+                        zIndex: 30,
+                        gap: 8,
+                    }}
+                >
+                    {/* Thanh Header nổi */}
+                    <View
+                        style={[
+                            {
+                                paddingHorizontal: 12,
+                                paddingVertical: 10,
+                                borderRadius: 20,
+                                backgroundColor: isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                            },
+                            shadows.floating,
+                        ]}
+                    >
+                        {/* Nút quay lại */}
+                        <TouchableOpacity
+                            onPress={() => {
+                                if (router.canGoBack()) {
+                                    router.back();
+                                } else {
+                                    router.replace('/(requester)');
+                                }
+                            }}
+                            style={{
+                                width: 38,
+                                height: 38,
+                                borderRadius: 19,
+                                backgroundColor: colors.surfaceContainer,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                            hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                        >
+                            <ArrowLeft size={18} color={colors.text} />
+                        </TouchableOpacity>
+
+                        {/* Tiêu đề & Mã đơn */}
+                        <View style={{ alignItems: 'center', flex: 1, paddingHorizontal: 8 }}>
+                            <Text
+                                numberOfLines={1}
+                                style={{ fontSize: 14, fontWeight: '800', color: colors.text, textAlign: 'center' }}
+                            >
+                                {language === 'vi' ? 'Tiến độ thực hiện công việc' : 'Job Execution Progress'}
                             </Text>
+                            <Text
+                                style={{
+                                    fontSize: 11,
+                                    fontWeight: '700',
+                                    color: '#16a34a',
+                                    marginTop: 2,
+                                }}
+                            >
+                                {activeJob.id} • {language === 'vi' ? 'Đang diễn ra' : 'In Progress'} • {activeJob.workersCount} {language === 'vi' ? 'nhân sự' : 'workers'}
+                            </Text>
+                        </View>
+
+                        {/* Cụm nút icon góc phải: Xem chi tiết & Chat nhóm */}
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                            {/* Nút Xem chi tiết đơn */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setShowDetailsModal(true)}
+                                style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 19,
+                                    backgroundColor: colors.surfaceContainer,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                                <FileText size={18} color={colors.primary} />
+                            </TouchableOpacity>
+
+                            {/* Nút Chat nhóm với badge đỏ */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={handleOpenChat}
+                                style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 19,
+                                    backgroundColor: colors.surfaceContainer,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    position: 'relative',
+                                }}
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                            >
+                                <MessageSquare size={18} color={colors.primary} />
+                                {activeJob.unreadMessagesCount > 0 && (
+                                    <View
+                                        style={{
+                                            position: 'absolute',
+                                            top: -2,
+                                            right: -2,
+                                            minWidth: 16,
+                                            height: 16,
+                                            borderRadius: 8,
+                                            backgroundColor: colors.error,
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                            paddingHorizontal: 3,
+                                            borderWidth: 1.5,
+                                            borderColor: '#ffffff',
+                                        }}
+                                    >
+                                        <Text style={{ color: '#ffffff', fontSize: 9, fontWeight: '800' }}>
+                                            {activeJob.unreadMessagesCount}
+                                        </Text>
+                                    </View>
+                                )}
+                            </TouchableOpacity>
                         </View>
                     </View>
 
-                    {/* Thợ di chuyển 1 */}
-                    <View style={{ position: 'absolute', top: '54%', left: 42, alignItems: 'center' }}>
-                        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: colors.primary, borderWidth: 2.5, borderColor: '#ffffff', alignItems: 'center', justifyContent: 'center' }}>
-                            <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>LC</Text>
-                        </View>
-                        <View style={{ backgroundColor: colors.surface, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, marginTop: 3, borderWidth: 1, borderColor: colors.border }}>
-                            <Text style={{ fontSize: 10, color: colors.primary, fontWeight: '700' }}>500m</Text>
-                        </View>
-                    </View>
+                    {/* Thanh Tiến Trình Ngang 4 Bước (Horizontal 4-Step Stepper Card) */}
+                    <View
+                        style={[
+                            {
+                                paddingVertical: 10,
+                                paddingHorizontal: 12,
+                                borderRadius: 18,
+                                backgroundColor: isDark ? 'rgba(15, 23, 42, 0.95)' : 'rgba(255, 255, 255, 0.96)',
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                            },
+                            shadows.floating,
+                        ]}
+                    >
+                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                            {/* Bước 1: Đã nhận */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setStep(1)}
+                                style={{ alignItems: 'center', flex: 1 }}
+                            >
+                                <View
+                                    style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 13,
+                                        backgroundColor: currentStep >= 1 ? '#dcfce7' : colors.surfaceContainer,
+                                        borderWidth: 1.5,
+                                        borderColor: currentStep >= 1 ? '#16a34a' : colors.border,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        marginBottom: 4,
+                                    }}
+                                >
+                                    <Check size={14} color="#16a34a" strokeWidth={3} />
+                                </View>
+                                <Text
+                                    style={{
+                                        fontSize: 11,
+                                        fontWeight: currentStep === 1 ? '800' : '700',
+                                        color: currentStep >= 1 ? '#16a34a' : colors.textSecondary,
+                                    }}
+                                >
+                                    {language === 'vi' ? 'Đã nhận' : 'Accepted'}
+                                </Text>
+                            </TouchableOpacity>
 
-                    {/* Thợ di chuyển 2 */}
-                    <View style={{ position: 'absolute', top: '42%', right: 46, alignItems: 'center' }}>
-                        <View style={{ width: 42, height: 42, borderRadius: 21, backgroundColor: '#10b981', borderWidth: 2.5, borderColor: '#ffffff', alignItems: 'center', justifyContent: 'center' }}>
-                            <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '800' }}>TN</Text>
-                        </View>
-                        <View style={{ backgroundColor: colors.surface, paddingHorizontal: 8, paddingVertical: 2, borderRadius: 6, marginTop: 3, borderWidth: 1, borderColor: colors.border }}>
-                            <Text style={{ fontSize: 10, color: '#16a34a', fontWeight: '700' }}>
-                                {language === 'vi' ? 'Có mặt' : 'Arrived'}
-                            </Text>
+                            {/* Line nối 1 -> 2 */}
+                            <View
+                                style={{
+                                    height: 2,
+                                    flex: 0.6,
+                                    backgroundColor: currentStep >= 2 ? '#16a34a' : colors.border,
+                                    marginBottom: 16,
+                                }}
+                            />
+
+                            {/* Bước 2: Di chuyển */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setStep(2)}
+                                style={{ alignItems: 'center', flex: 1 }}
+                            >
+                                <View
+                                    style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 13,
+                                        backgroundColor: currentStep >= 2 ? '#dcfce7' : colors.surfaceContainer,
+                                        borderWidth: 1.5,
+                                        borderColor: currentStep >= 2 ? '#16a34a' : colors.border,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        marginBottom: 4,
+                                    }}
+                                >
+                                    <Check size={14} color={currentStep >= 2 ? '#16a34a' : colors.textSecondary} strokeWidth={3} />
+                                </View>
+                                <Text
+                                    style={{
+                                        fontSize: 11,
+                                        fontWeight: currentStep === 2 ? '800' : '700',
+                                        color: currentStep >= 2 ? '#16a34a' : colors.textSecondary,
+                                    }}
+                                >
+                                    {language === 'vi' ? 'Di chuyển' : 'En route'}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {/* Line nối 2 -> 3 */}
+                            <View
+                                style={{
+                                    height: 2,
+                                    flex: 0.6,
+                                    backgroundColor: currentStep >= 3 ? colors.primary : colors.border,
+                                    marginBottom: 16,
+                                }}
+                            />
+
+                            {/* Bước 3: Đang làm (Nhấp nháy xanh dương) */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setStep(3)}
+                                style={{ alignItems: 'center', flex: 1 }}
+                            >
+                                <View
+                                    style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 13,
+                                        backgroundColor: currentStep >= 3 ? colors.primaryContainer + '30' : colors.surfaceContainer,
+                                        borderWidth: 2,
+                                        borderColor: currentStep >= 3 ? colors.primary : colors.border,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        marginBottom: 4,
+                                    }}
+                                >
+                                    <View
+                                        style={{
+                                            width: 10,
+                                            height: 10,
+                                            borderRadius: 5,
+                                            backgroundColor: currentStep >= 3 ? colors.primary : 'transparent',
+                                        }}
+                                    />
+                                </View>
+                                <Text
+                                    style={{
+                                        fontSize: 11,
+                                        fontWeight: currentStep === 3 ? '800' : '700',
+                                        color: currentStep >= 3 ? colors.primary : colors.textSecondary,
+                                    }}
+                                >
+                                    {language === 'vi' ? 'Đang làm' : 'Working'}
+                                </Text>
+                            </TouchableOpacity>
+
+                            {/* Line nối 3 -> 4 */}
+                            <View
+                                style={{
+                                    height: 2,
+                                    flex: 0.6,
+                                    backgroundColor: currentStep >= 4 ? '#16a34a' : colors.border,
+                                    marginBottom: 16,
+                                }}
+                            />
+
+                            {/* Bước 4: Nghiệm thu */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => setStep(4)}
+                                style={{ alignItems: 'center', flex: 1 }}
+                            >
+                                <View
+                                    style={{
+                                        width: 26,
+                                        height: 26,
+                                        borderRadius: 13,
+                                        backgroundColor: currentStep >= 4 ? '#dcfce7' : colors.surfaceContainer,
+                                        borderWidth: 1.5,
+                                        borderColor: currentStep >= 4 ? '#16a34a' : colors.border,
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        marginBottom: 4,
+                                    }}
+                                >
+                                    <CheckCircle2 size={14} color={currentStep >= 4 ? '#16a34a' : colors.textSecondary} />
+                                </View>
+                                <Text
+                                    style={{
+                                        fontSize: 11,
+                                        fontWeight: currentStep === 4 ? '800' : '600',
+                                        color: currentStep >= 4 ? '#16a34a' : colors.textSecondary,
+                                    }}
+                                >
+                                    {language === 'vi' ? 'Nghiệm thu' : 'Approval'}
+                                </Text>
+                            </TouchableOpacity>
                         </View>
                     </View>
                 </View>
 
-                {/* Bottom Sheet List Workers */}
+                {/* =======================================================
+                    LỚP 3: BOTTOM-SHEET QUẢN LÝ NHÂN SỰ & THANH TOÁN (DRAGGABLE)
+                ======================================================= */}
                 <View
                     style={[
                         {
-                            padding: 22,
-                            borderTopLeftRadius: 32,
-                            borderTopRightRadius: 32,
-                            backgroundColor: colors.surface,
+                            position: 'absolute',
+                            left: 0,
+                            right: 0,
+                            bottom: (insets.bottom > 0 ? insets.bottom : 10) + 50,
+                            maxHeight: isSheetExpanded ? '68%' : 300,
+                            borderTopLeftRadius: 30,
+                            borderTopRightRadius: 30,
+                            backgroundColor: isDark ? 'rgba(15, 23, 42, 0.98)' : 'rgba(255, 255, 255, 0.98)',
                             borderTopWidth: 1,
                             borderColor: colors.border,
-                            gap: 14,
-                            zIndex: 10,
+                            zIndex: 25,
                         },
                         shadows.floating,
                     ]}
                 >
-                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
-                            {language === 'vi' ? 'Danh sách nhân sự (3 người)' : 'Worker Team (3 people)'}
-                        </Text>
-                        <Text style={{ fontSize: 13, color: colors.primary, fontWeight: '800' }}>
-                            1.050.000 {t('common.currency')}
-                        </Text>
-                    </View>
+                    {/* Nút kéo / Chạm mở rộng hoặc thu gọn */}
+                    <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => setIsSheetExpanded(!isSheetExpanded)}
+                        style={{
+                            alignItems: 'center',
+                            paddingVertical: 8,
+                        }}
+                    >
+                        <View
+                            style={{
+                                width: 44,
+                                height: 5,
+                                borderRadius: 3,
+                                backgroundColor: isDark ? 'rgba(255,255,255,0.2)' : 'rgba(0,0,0,0.18)',
+                            }}
+                        />
+                    </TouchableOpacity>
 
-                    {/* Danh sách thợ */}
-                    <View style={{ gap: 8 }}>
-                        {workers.map((w, idx) => (
-                            <View
-                                key={idx}
-                                style={{
-                                    padding: 14,
-                                    borderRadius: 16,
-                                    backgroundColor: colors.surfaceContainer,
-                                    borderWidth: 1,
-                                    borderColor: colors.border,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                }}
-                            >
-                                <View>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                                        <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>{w.name}</Text>
-                                        <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                                            <Star size={12} color="#d97706" fill="#d97706" />
-                                            <Text style={{ fontSize: 11, color: '#d97706', fontWeight: '700', marginLeft: 2 }}>{w.star}</Text>
-                                        </View>
-                                    </View>
-                                    <Text style={{ fontSize: 12, fontWeight: '600', marginTop: 2, color: w.statusColor }}>
-                                        {w.status}
+                    <ScrollView
+                        showsVerticalScrollIndicator={false}
+                        contentContainerStyle={{ paddingHorizontal: 18, paddingBottom: 16 }}
+                    >
+                        {/* Header Bottom-Sheet: Danh sách nhân sự & Tổng thù lao */}
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                justifyContent: 'space-between',
+                                alignItems: 'flex-start',
+                                marginBottom: 12,
+                            }}
+                        >
+                            <View style={{ flex: 1, marginRight: 10 }}>
+                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi'
+                                        ? `Danh sách nhân sự (${activeJob.workers.length} người)`
+                                        : `Workers (${activeJob.workers.length})`}
+                                </Text>
+                                {/* Badge tóm tắt nhanh trạng thái đội ngũ */}
+                                <View
+                                    style={{
+                                        alignSelf: 'flex-start',
+                                        marginTop: 4,
+                                        paddingHorizontal: 8,
+                                        paddingVertical: 3,
+                                        borderRadius: 8,
+                                        backgroundColor: colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                                        {arrivedCount} {language === 'vi' ? 'tại điểm' : 'at site'} • {enRouteCount} {language === 'vi' ? 'đang đến' : 'en route'}
                                     </Text>
                                 </View>
+                            </View>
 
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                    <TouchableOpacity
-                                        activeOpacity={0.8}
-                                        onPress={() => handleCall(w)}
-                                        style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#dcfce7', alignItems: 'center', justifyContent: 'center' }}
-                                    >
-                                        <Phone size={15} color="#16a34a" />
-                                    </TouchableOpacity>
-                                    <TouchableOpacity
-                                        activeOpacity={0.8}
-                                        onPress={() => router.push('/(shared)/chat')}
-                                        style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: colors.surface, borderWidth: 1, borderColor: colors.border, alignItems: 'center', justifyContent: 'center' }}
-                                    >
-                                        <MessageSquare size={15} color={colors.primary} />
-                                    </TouchableOpacity>
+                            {/* Cột phải: Tổng tiền & Badge thanh toán */}
+                            <View style={{ alignItems: 'flex-end' }}>
+                                <Text style={{ fontSize: 16, fontWeight: '900', color: colors.primary }}>
+                                    {activeJob.totalPrice.toLocaleString('vi-VN')} {t('common.currency')}
+                                </Text>
+                                {/* Badge trạng thái thanh toán đồng bộ */}
+                                <View
+                                    style={{
+                                        marginTop: 3,
+                                        paddingHorizontal: 8,
+                                        paddingVertical: 3,
+                                        borderRadius: 8,
+                                        backgroundColor: '#dcfce7',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 10, fontWeight: '800', color: '#16a34a' }}>
+                                        {activeJob.paymentStatusText}
+                                    </Text>
                                 </View>
                             </View>
-                        ))}
-                    </View>
+                        </View>
 
-                    {/* Nút Nghiệm thu & Hoàn tất (Primary Button - Section 1) */}
-                    <TouchableOpacity
-                        activeOpacity={0.88}
-                        onPress={handleFinishJob}
-                        style={[
-                            {
-                                width: '100%',
-                                borderRadius: 16,
-                                overflow: 'hidden',
-                                marginTop: 4,
-                            },
-                            shadows.electricGlow,
-                        ]}
-                    >
-                        <LinearGradient
-                            colors={gradients.electric}
-                            start={{ x: 0, y: 0 }}
-                            end={{ x: 1, y: 1 }}
-                            style={{ paddingVertical: 14, alignItems: 'center', borderRadius: 16 }}
-                        >
-                            <Text style={{ color: colors.onPrimary, fontSize: 15, fontWeight: '800' }}>
-                                {language === 'vi' ? 'NGHIỆM THU & HOÀN THÀNH' : 'APPROVE & COMPLETE'}
-                            </Text>
-                        </LinearGradient>
-                    </TouchableOpacity>
+                        {/* Ghi chú phát sinh vật tư (Đơn sửa chữa & chuyên môn kỹ thuật) */}
+                        {activeJob.isTechnicalOrRepair && (
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 6,
+                                    borderRadius: 8,
+                                    backgroundColor: colors.surfaceContainer,
+                                    marginBottom: 10,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                }}
+                            >
+                                <Info size={13} color={colors.textSecondary} />
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, flex: 1, fontStyle: 'italic' }}>
+                                    {language === 'vi'
+                                        ? 'Chưa bao gồm chi phí vật tư mua thêm theo thỏa thuận thực tế (nếu có).'
+                                        : 'Excludes additional material costs agreed upon on site (if any).'}
+                                </Text>
+                            </View>
+                        )}
 
-                    {/* Nút Hủy công việc (Destructive Button - Section 3) */}
-                    <TouchableOpacity
-                        activeOpacity={0.85}
-                        onPress={() => {
-                            Alert.alert(
-                                language === 'vi' ? 'Hủy công việc' : 'Cancel Job',
-                                language === 'vi'
-                                    ? 'Bạn có chắc chắn muốn hủy công việc này không? Các thợ đang di chuyển sẽ được thông báo.'
-                                    : 'Are you sure you want to cancel this job? En-route workers will be notified.',
-                                [
-                                    { text: language === 'vi' ? 'Không' : 'No', style: 'cancel' },
+                        {/* Danh sách thẻ nhân sự (Worker Cards) */}
+                        <View style={{ gap: 8, marginBottom: 14 }}>
+                            {activeJob.workers.map((w) => {
+                                const isArrived = w.statusType === 'arrived';
+                                const isWorking = w.statusType === 'working';
+                                const statusDotColor = isArrived ? '#16a34a' : isWorking ? colors.primary : '#d97706';
+
+                                return (
+                                    <View
+                                        key={w.id}
+                                        style={{
+                                            padding: 12,
+                                            borderRadius: 16,
+                                            backgroundColor: colors.surfaceContainer,
+                                            borderWidth: 1,
+                                            borderColor: colors.border,
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                        }}
+                                    >
+                                        {/* Avatar chữ cái & chấm trạng thái */}
+                                        <View style={{ position: 'relative', marginRight: 12 }}>
+                                            <View
+                                                style={{
+                                                    width: 42,
+                                                    height: 42,
+                                                    borderRadius: 21,
+                                                    backgroundColor: isDark ? '#334155' : '#e2e8f0',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                    borderWidth: 1.5,
+                                                    borderColor: colors.border,
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                                                    {w.initials}
+                                                </Text>
+                                            </View>
+                                            <View
+                                                style={{
+                                                    position: 'absolute',
+                                                    bottom: 0,
+                                                    right: 0,
+                                                    width: 12,
+                                                    height: 12,
+                                                    borderRadius: 6,
+                                                    backgroundColor: statusDotColor,
+                                                    borderWidth: 2,
+                                                    borderColor: '#ffffff',
+                                                }}
+                                            />
+                                        </View>
+
+                                        {/* Thông tin thợ & Trạng thái */}
+                                        <View style={{ flex: 1, marginRight: 8 }}>
+                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                                    {w.name}
+                                                </Text>
+                                                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                                                    <Star size={12} color="#f59e0b" fill="#f59e0b" />
+                                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#f59e0b', marginLeft: 2 }}>
+                                                        {w.star}
+                                                    </Text>
+                                                </View>
+                                            </View>
+
+                                            <Text
+                                                numberOfLines={1}
+                                                style={{
+                                                    fontSize: 11,
+                                                    fontWeight: '600',
+                                                    marginTop: 2,
+                                                    color: w.statusColor,
+                                                }}
+                                            >
+                                                {w.statusText}
+                                            </Text>
+                                        </View>
+
+                                        {/* Cụm 2 nút liên hệ: Gọi & Nhắn tin */}
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                            <TouchableOpacity
+                                                activeOpacity={0.8}
+                                                onPress={() => handleCall(w)}
+                                                style={{
+                                                    width: 36,
+                                                    height: 36,
+                                                    borderRadius: 18,
+                                                    backgroundColor: '#dcfce7',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                }}
+                                                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                            >
+                                                <Phone size={15} color="#16a34a" />
+                                            </TouchableOpacity>
+
+                                            <TouchableOpacity
+                                                activeOpacity={0.8}
+                                                onPress={handleOpenChat}
+                                                style={{
+                                                    width: 36,
+                                                    height: 36,
+                                                    borderRadius: 18,
+                                                    backgroundColor: colors.surface,
+                                                    borderWidth: 1,
+                                                    borderColor: colors.border,
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                }}
+                                                hitSlop={{ top: 6, bottom: 6, left: 6, right: 6 }}
+                                            >
+                                                <MessageSquare size={15} color={colors.primary} />
+                                            </TouchableOpacity>
+                                        </View>
+                                    </View>
+                                );
+                            })}
+                        </View>
+
+                        {/* CỤM NÚT HÀNH ĐỘNG (CTA STACK) */}
+                        <View style={{ gap: 10 }}>
+                            {/* Dòng nhắc khi chưa đủ điều kiện nghiệm thu */}
+                            {!canApprove && (
+                                <Text
+                                    style={{
+                                        fontSize: 11,
+                                        color: colors.textSecondary,
+                                        textAlign: 'center',
+                                        fontStyle: 'italic',
+                                    }}
+                                >
+                                    {language === 'vi'
+                                        ? 'Vui lòng chờ tất cả nhân sự đến điểm hẹn và hoàn tất công việc để nghiệm thu'
+                                        : 'Please wait until all workers arrive and complete the tasks to approve'}
+                                </Text>
+                            )}
+
+                            {/* Nút Chính: NGHIỆM THU & HOÀN THÀNH */}
+                            <TouchableOpacity
+                                activeOpacity={canApprove ? 0.88 : 1}
+                                onPress={() => {
+                                    if (!canApprove) {
+                                        Alert.alert(
+                                            language === 'vi' ? 'Chưa thể nghiệm thu' : 'Cannot Approve Yet',
+                                            language === 'vi'
+                                                ? 'Vẫn còn nhân sự đang trên đường di chuyển đến điểm hẹn. Bạn có muốn chuyển nhanh sang bước Đang làm việc để nghiệm thu không?'
+                                                : 'Some workers are still en route. Switch to Working step to approve?',
+                                            [
+                                                { text: language === 'vi' ? 'Chờ thêm' : 'Wait', style: 'cancel' },
+                                                { text: language === 'vi' ? 'Chuyển sang Đang làm' : 'Proceed', onPress: () => setStep(3) },
+                                            ]
+                                        );
+                                        return;
+                                    }
+                                    setShowSettlementModal(true);
+                                }}
+                                style={[
                                     {
-                                        text: language === 'vi' ? 'Hủy công việc' : 'Cancel Job',
-                                        style: 'destructive',
-                                        onPress: () => router.replace('/(requester)'),
+                                        width: '100%',
+                                        borderRadius: 16,
+                                        overflow: 'hidden',
+                                        opacity: canApprove ? 1 : 0.65,
                                     },
-                                ]
-                            );
-                        }}
-                        style={[
-                            {
-                                width: '100%',
-                                paddingVertical: 14,
-                                borderRadius: 16,
-                                backgroundColor: colors.surface,
-                                borderWidth: 1.5,
-                                borderColor: colors.error,
-                                alignItems: 'center',
-                                justifyContent: 'center',
-                                marginBottom: 70,
-                            },
-                            shadows.card,
-                        ]}
-                    >
-                        <Text style={{ color: colors.error, fontSize: 14, fontWeight: '800' }}>
-                            {language === 'vi' ? 'HỦY CÔNG VIỆC' : 'CANCEL JOB'}
-                        </Text>
-                    </TouchableOpacity>
+                                    canApprove && shadows.electricGlow,
+                                ]}
+                            >
+                                <LinearGradient
+                                    colors={canApprove ? gradients.electric : [colors.surfaceContainer, colors.surfaceContainer]}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{ paddingVertical: 14, alignItems: 'center', borderRadius: 16 }}
+                                >
+                                    <Text
+                                        style={{
+                                            color: canApprove ? colors.onPrimary : colors.textSecondary,
+                                            fontSize: 14,
+                                            fontWeight: '800',
+                                            letterSpacing: 0.5,
+                                        }}
+                                    >
+                                        {language === 'vi' ? 'NGHIỆM THU & HOÀN THÀNH' : 'APPROVE & COMPLETE'}
+                                    </Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
+
+                            {/* Nút Phụ: HỦY CÔNG VIỆC */}
+                            <TouchableOpacity
+                                activeOpacity={0.85}
+                                onPress={() => setShowCancelModal(true)}
+                                style={{
+                                    width: '100%',
+                                    paddingVertical: 12,
+                                    borderRadius: 16,
+                                    backgroundColor: colors.surface,
+                                    borderWidth: 1.5,
+                                    borderColor: colors.error,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                <Text style={{ color: colors.error, fontSize: 13, fontWeight: '800', letterSpacing: 0.5 }}>
+                                    {language === 'vi' ? 'HỦY CÔNG VIỆC' : 'CANCEL JOB'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </ScrollView>
                 </View>
+
+                {/* MODAL 1: CHI TIẾT ĐƠN HÀNG */}
+                {renderDetailsModal()}
+
+                {/* MODAL 2: NGHIỆM THU & THANH TOÁN CUỐI CÙNG */}
+                {renderSettlementModal()}
+
+                {/* MODAL 3: XÁC NHẬN HỦY CÔNG VIỆC */}
+                {renderCancelModal()}
+
+                {/* MODAL 4: LỊCH SỬ CÔNG VIỆC */}
+                {renderHistoryModal()}
 
                 {/* Thanh menu cố định ở dưới */}
                 <GlassBottomBar />
             </View>
         </SafeAreaView>
     );
+
+    // ==========================================
+    // RENDER CÁC MODAL HỖ TRỢ
+    // ==========================================
+
+    // 1. Modal Chi Tiết Đơn Hàng (Job Details Modal)
+    function renderDetailsModal() {
+        if (!activeJob) return null;
+        return (
+            <Modal
+                visible={showDetailsModal}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setShowDetailsModal(false)}
+            >
+                <View
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(0,0,0,0.5)',
+                        justifyContent: 'flex-end',
+                    }}
+                >
+                    <View
+                        style={{
+                            backgroundColor: colors.surface,
+                            borderTopLeftRadius: 28,
+                            borderTopRightRadius: 28,
+                            padding: 20,
+                            maxHeight: '80%',
+                        }}
+                    >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 16 }}>
+                            <View>
+                                <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Chi tiết yêu cầu công việc' : 'Job Requirements'}
+                                </Text>
+                                <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
+                                    {activeJob.id} • {activeJob.title}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setShowDetailsModal(false)}
+                                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' }}
+                            >
+                                <X size={18} color={colors.text} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false} style={{ gap: 14 }}>
+                            {/* Địa chỉ chi tiết */}
+                            <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <MapPin size={15} color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Địa điểm làm việc' : 'Job Location'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.text, lineHeight: 18 }}>
+                                    {activeJob.jobDetails.addressDetail}
+                                </Text>
+                            </View>
+
+                            {/* Thời gian làm việc */}
+                            <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <Calendar size={15} color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Thời gian' : 'Schedule'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.text }}>
+                                    {activeJob.jobDetails.workingTime}
+                                </Text>
+                            </View>
+
+                            {/* Mô tả công việc */}
+                            <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <Briefcase size={15} color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Mô tả công việc' : 'Description'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.text, lineHeight: 18 }}>
+                                    {activeJob.jobDetails.description}
+                                </Text>
+                            </View>
+
+                            {/* Ghi chú trang bị / vật tư */}
+                            <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <Wrench size={15} color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Trang bị & Vật tư' : 'Equipment & Notes'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.text, lineHeight: 18 }}>
+                                    {activeJob.jobDetails.materialsNote}
+                                </Text>
+                            </View>
+
+                            {/* Phương thức thanh toán */}
+                            <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, marginBottom: 10 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <CreditCard size={15} color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Phương thức thanh toán' : 'Payment Method'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.text, fontWeight: '700' }}>
+                                    {activeJob.paymentStatusText}
+                                </Text>
+                            </View>
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            onPress={() => setShowDetailsModal(false)}
+                            style={{
+                                marginTop: 12,
+                                paddingVertical: 13,
+                                borderRadius: 14,
+                                backgroundColor: colors.primary,
+                                alignItems: 'center',
+                            }}
+                        >
+                            <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '800' }}>
+                                {language === 'vi' ? 'Đóng & Tiếp tục theo dõi' : 'Close'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+        );
+    }
+
+    // 2. Modal Nghiệm Thu & Thanh Toán Cuối Cùng
+    function renderSettlementModal() {
+        if (!activeJob) return null;
+        const parsedMaterial = parseInt(materialCostInput.replace(/[^0-9]/g, ''), 10) || 0;
+        const finalTotal = activeJob.totalPrice + parsedMaterial;
+
+        return (
+            <Modal
+                visible={showSettlementModal}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setShowSettlementModal(false)}
+            >
+                <View
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(0,0,0,0.5)',
+                        justifyContent: 'flex-end',
+                    }}
+                >
+                    <View
+                        style={{
+                            backgroundColor: colors.surface,
+                            borderTopLeftRadius: 28,
+                            borderTopRightRadius: 28,
+                            padding: 22,
+                            maxHeight: '85%',
+                        }}
+                    >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                            <View>
+                                <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Nghiệm thu & Thanh toán' : 'Approve & Settle'}
+                                </Text>
+                                <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                                    {activeJob.id} • {activeJob.workers.length} {language === 'vi' ? 'nhân sự hoàn thành' : 'workers'}
+                                </Text>
+                            </View>
+                            <TouchableOpacity
+                                onPress={() => setShowSettlementModal(false)}
+                                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' }}
+                            >
+                                <X size={18} color={colors.text} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false}>
+                            {/* Khối đối soát tiền công */}
+                            <View style={{ padding: 14, borderRadius: 16, backgroundColor: colors.surfaceContainer, marginBottom: 12 }}>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 6 }}>
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary }}>
+                                        {language === 'vi' ? 'Tiền công cơ bản đã chốt:' : 'Base Service Fee:'}
+                                    </Text>
+                                    <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                                        {activeJob.totalPrice.toLocaleString('vi-VN')} {t('common.currency')}
+                                    </Text>
+                                </View>
+
+                                {/* Nhập chi phí vật tư phát sinh nếu là đơn kỹ thuật/sửa chữa */}
+                                {activeJob.isTechnicalOrRepair && (
+                                    <View style={{ marginTop: 8, paddingTop: 8, borderTopWidth: 1, borderColor: colors.border }}>
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                                            {language === 'vi' ? 'Chi phí vật tư phát sinh (nếu có):' : 'Additional Material Costs:'}
+                                        </Text>
+                                        <TextInput
+                                            value={materialCostInput}
+                                            onChangeText={setMaterialCostInput}
+                                            placeholder={language === 'vi' ? 'Nhập số tiền vật tư (VNĐ)...' : 'Enter amount...'}
+                                            placeholderTextColor={colors.placeholder}
+                                            keyboardType="numeric"
+                                            style={{
+                                                padding: 10,
+                                                borderRadius: 10,
+                                                backgroundColor: colors.surface,
+                                                borderWidth: 1,
+                                                borderColor: colors.border,
+                                                color: colors.text,
+                                                fontSize: 13,
+                                                fontWeight: '700',
+                                            }}
+                                        />
+                                    </View>
+                                )}
+
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginTop: 10, paddingTop: 10, borderTopWidth: 1, borderColor: colors.border }}>
+                                    <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Tổng thanh toán cuối cùng:' : 'Final Settlement:'}
+                                    </Text>
+                                    <Text style={{ fontSize: 16, fontWeight: '900', color: colors.primary }}>
+                                        {finalTotal.toLocaleString('vi-VN')} {t('common.currency')}
+                                    </Text>
+                                </View>
+                            </View>
+
+                            {/* Phương thức thanh toán áp dụng */}
+                            <View
+                                style={{
+                                    padding: 14,
+                                    borderRadius: 16,
+                                    backgroundColor: colors.surfaceContainer,
+                                    marginBottom: 16,
+                                }}
+                            >
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 4 }}>
+                                    <ShieldCheck size={16} color="#16a34a" />
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Phương thức giải ngân' : 'Disbursement Method'}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12, color: colors.textSecondary, lineHeight: 18 }}>
+                                    {activeJob.paymentMethod === 'wallet'
+                                        ? (language === 'vi'
+                                            ? 'Giải ngân số tiền tạm giữ 1.050.000đ từ Ví JobFlash và chuyển trực tiếp tới các thợ.'
+                                            : 'Release escrow hold from JobFlash Wallet to workers.')
+                                        : activeJob.paymentMethod === 'card'
+                                        ? (language === 'vi'
+                                            ? 'Tự động thanh toán qua thẻ/ví điện tử liên kết đã xác thực.'
+                                            : 'Automatic card payment charged.')
+                                        : (language === 'vi'
+                                            ? 'Xác nhận khách hàng đã trả tiền mặt đầy đủ trực tiếp cho các thợ.'
+                                            : 'Cash payment handed to workers.')}
+                                </Text>
+                            </View>
+                        </ScrollView>
+
+                        {/* Nút xác nhận hoàn tất */}
+                        <TouchableOpacity
+                            activeOpacity={0.88}
+                            onPress={handleConfirmSettlement}
+                            style={[
+                                {
+                                    width: '100%',
+                                    borderRadius: 16,
+                                    overflow: 'hidden',
+                                    marginBottom: 6,
+                                },
+                                shadows.electricGlow,
+                            ]}
+                        >
+                            <LinearGradient
+                                colors={gradients.electric}
+                                start={{ x: 0, y: 0 }}
+                                end={{ x: 1, y: 1 }}
+                                style={{ paddingVertical: 14, alignItems: 'center' }}
+                            >
+                                <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '800' }}>
+                                    {language === 'vi' ? 'XÁC NHẬN HOÀN TẤT & ĐÁNH GIÁ THỢ' : 'CONFIRM & RATE WORKERS'}
+                                </Text>
+                            </LinearGradient>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+        );
+    }
+
+    // 3. Modal Xác Nhận Hủy Công Việc
+    function renderCancelModal() {
+        if (!activeJob) return null;
+        const reasons = [
+            'Thay đổi kế hoạch đột xuất',
+            'Đặt nhầm địa điểm hoặc thời gian',
+            'Thời gian thợ di chuyển quá lâu',
+            'Lý do cá nhân khác',
+        ];
+
+        return (
+            <Modal
+                visible={showCancelModal}
+                transparent
+                animationType="fade"
+                onRequestClose={() => setShowCancelModal(false)}
+            >
+                <View
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(0,0,0,0.5)',
+                        justifyContent: 'center',
+                        alignItems: 'center',
+                        padding: 20,
+                    }}
+                >
+                    <View
+                        style={{
+                            width: '100%',
+                            backgroundColor: colors.surface,
+                            borderRadius: 24,
+                            padding: 20,
+                        }}
+                    >
+                        <View style={{ alignItems: 'center', marginBottom: 14 }}>
+                            <View
+                                style={{
+                                    width: 48,
+                                    height: 48,
+                                    borderRadius: 24,
+                                    backgroundColor: 'rgba(239, 68, 68, 0.12)',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    marginBottom: 8,
+                                }}
+                            >
+                                <AlertTriangle size={24} color={colors.error} />
+                            </View>
+                            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
+                                {language === 'vi' ? 'Hủy công việc đang diễn ra?' : 'Cancel Active Job?'}
+                            </Text>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary, textAlign: 'center', marginTop: 4 }}>
+                                {language === 'vi'
+                                    ? 'Vui lòng chọn lý do để hệ thống ghi nhận và thông báo tới đội ngũ thợ.'
+                                    : 'Please choose a cancellation reason.'}
+                            </Text>
+                        </View>
+
+                        {/* Chọn lý do */}
+                        <View style={{ gap: 8, marginBottom: 14 }}>
+                            {reasons.map((r, idx) => (
+                                <TouchableOpacity
+                                    key={idx}
+                                    activeOpacity={0.8}
+                                    onPress={() => setCancelReason(r)}
+                                    style={{
+                                        padding: 10,
+                                        borderRadius: 12,
+                                        backgroundColor: cancelReason === r ? colors.primaryContainer + '25' : colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: cancelReason === r ? colors.primary : colors.border,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 8,
+                                    }}
+                                >
+                                    <View
+                                        style={{
+                                            width: 14,
+                                            height: 14,
+                                            borderRadius: 7,
+                                            borderWidth: 1.5,
+                                            borderColor: cancelReason === r ? colors.primary : colors.textSecondary,
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                        }}
+                                    >
+                                        {cancelReason === r && (
+                                            <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: colors.primary }} />
+                                        )}
+                                    </View>
+                                    <Text style={{ fontSize: 12, color: colors.text, fontWeight: cancelReason === r ? '700' : '500' }}>
+                                        {r}
+                                    </Text>
+                                </TouchableOpacity>
+                            ))}
+                        </View>
+
+                        {/* Thông tin đối soát dòng tiền */}
+                        <View
+                            style={{
+                                padding: 12,
+                                borderRadius: 12,
+                                backgroundColor: '#dcfce7',
+                                marginBottom: 16,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                <ShieldCheck size={15} color="#16a34a" />
+                                <Text style={{ fontSize: 12, fontWeight: '800', color: '#16a34a' }}>
+                                    {language === 'vi' ? 'Bảo lưu dòng tiền & Hoàn tiền 100%' : '100% Refund Guarantee'}
+                                </Text>
+                            </View>
+                            <Text style={{ fontSize: 11, color: '#15803d', marginTop: 3, lineHeight: 16 }}>
+                                {language === 'vi'
+                                    ? `Khoản tiền ${activeJob.totalPrice.toLocaleString('vi-VN')}đ sẽ được hoàn trả lại ngay lập tức vào Ví JobFlash của bạn.`
+                                    : `The amount of ${activeJob.totalPrice.toLocaleString('vi-VN')} VND will be refunded immediately to your JobFlash Wallet.`}
+                            </Text>
+                        </View>
+
+                        {/* Cụm nút */}
+                        <View style={{ flexDirection: 'row', gap: 10 }}>
+                            <TouchableOpacity
+                                onPress={() => setShowCancelModal(false)}
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 12,
+                                    borderRadius: 14,
+                                    backgroundColor: colors.surfaceContainer,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                    alignItems: 'center',
+                                }}
+                            >
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                    {language === 'vi' ? 'Không, giữ lại' : 'Keep Job'}
+                                </Text>
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                onPress={handleConfirmCancel}
+                                style={{
+                                    flex: 1,
+                                    paddingVertical: 12,
+                                    borderRadius: 14,
+                                    backgroundColor: colors.error,
+                                    alignItems: 'center',
+                                }}
+                            >
+                                <Text style={{ fontSize: 13, fontWeight: '800', color: '#ffffff' }}>
+                                    {language === 'vi' ? 'Xác nhận hủy' : 'Confirm Cancel'}
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </View>
+            </Modal>
+        );
+    }
+
+    // 4. Modal Lịch Sử Đơn Hàng (Job History Modal)
+    function renderHistoryModal() {
+        return (
+            <Modal
+                visible={showHistoryModal}
+                transparent
+                animationType="slide"
+                onRequestClose={() => setShowHistoryModal(false)}
+            >
+                <View
+                    style={{
+                        flex: 1,
+                        backgroundColor: 'rgba(0,0,0,0.5)',
+                        justifyContent: 'flex-end',
+                    }}
+                >
+                    <View
+                        style={{
+                            backgroundColor: colors.surface,
+                            borderTopLeftRadius: 28,
+                            borderTopRightRadius: 28,
+                            padding: 20,
+                            maxHeight: '80%',
+                        }}
+                    >
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
+                            <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
+                                {language === 'vi' ? 'Lịch sử công việc' : 'Completed Jobs History'}
+                            </Text>
+                            <TouchableOpacity
+                                onPress={() => setShowHistoryModal(false)}
+                                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' }}
+                            >
+                                <X size={18} color={colors.text} />
+                            </TouchableOpacity>
+                        </View>
+
+                        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
+                            {completedJobs.map((item) => (
+                                <View
+                                    key={item.id}
+                                    style={{
+                                        padding: 14,
+                                        borderRadius: 16,
+                                        backgroundColor: colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                    }}
+                                >
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>
+                                            {item.id}
+                                        </Text>
+                                        <View
+                                            style={{
+                                                paddingHorizontal: 8,
+                                                paddingVertical: 2,
+                                                borderRadius: 6,
+                                                backgroundColor: item.status === 'completed' ? '#dcfce7' : '#fee2e2',
+                                            }}
+                                        >
+                                            <Text
+                                                style={{
+                                                    fontSize: 10,
+                                                    fontWeight: '800',
+                                                    color: item.status === 'completed' ? '#16a34a' : '#ef4444',
+                                                }}
+                                            >
+                                                {item.status === 'completed'
+                                                    ? (language === 'vi' ? 'Đã hoàn tất' : 'Completed')
+                                                    : (language === 'vi' ? 'Đã hủy' : 'Cancelled')}
+                                            </Text>
+                                        </View>
+                                    </View>
+
+                                    <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, marginTop: 4 }}>
+                                        {item.title}
+                                    </Text>
+                                    <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                                        {item.address}
+                                    </Text>
+
+                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderColor: colors.border }}>
+                                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                                            {item.completedAt} • {item.workersCount} {language === 'vi' ? 'nhân sự' : 'workers'}
+                                        </Text>
+                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                            {item.totalPrice.toLocaleString('vi-VN')} {t('common.currency')}
+                                        </Text>
+                                    </View>
+                                </View>
+                            ))}
+                        </ScrollView>
+
+                        <TouchableOpacity
+                            onPress={() => setShowHistoryModal(false)}
+                            style={{
+                                marginTop: 14,
+                                paddingVertical: 12,
+                                borderRadius: 14,
+                                backgroundColor: colors.surfaceContainer,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                alignItems: 'center',
+                            }}
+                        >
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                {language === 'vi' ? 'Đóng' : 'Close'}
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </Modal>
+        );
+    }
 }

@@ -6,6 +6,7 @@ export default function SharedLayout() {
             <Stack.Screen name="chat" options={{ animation: 'slide_from_bottom' }} />
             <Stack.Screen name="notifications" />
             <Stack.Screen name="profile" />
+            <Stack.Screen name="payment-methods" />
             <Stack.Screen name="call" options={{ animation: 'fade', presentation: 'fullScreenModal' }} />
         </Stack>
     );

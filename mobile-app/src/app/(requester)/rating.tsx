@@ -7,6 +7,7 @@ import { ArrowLeft, Star, ThumbsUp } from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
 import GlassBottomBar from '../../components/GlassBottomBar';
+import { useJobTrackingStore } from '../../store/useJobTrackingStore';
 
 export default function RequesterRatingScreen() {
     const router = useRouter();
@@ -21,6 +22,7 @@ export default function RequesterRatingScreen() {
     );
 
     const handleSubmit = () => {
+        useJobTrackingStore.getState().completeJob(rating);
         Alert.alert(
             language === 'vi' ? 'Cảm ơn bạn!' : 'Thank you!',
             language === 'vi'

@@ -12,8 +12,9 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
+import { useLocationStore } from '../../../store/useLocationStore';
 import * as ImagePicker from 'expo-image-picker';
 import {
     ArrowLeft,
@@ -49,6 +50,7 @@ import { GoongService, GoongPlacePrediction, GOONG_MAPTILES_KEY } from '../../..
 import { JobFlashAPI } from '../../../services/apiClient';
 import { useAppTheme } from '../../../constants/theme';
 import { useI18n } from '../../../i18n';
+import ServicePaymentMethodCard, { SelectedPaymentMethod } from '../../../components/ServicePaymentMethodCard';
 import GlassBottomBar from '../../../components/GlassBottomBar';
 
 const CATE_ICON = require('../../../../assets/icon-cate/sua-chua.png');
@@ -179,13 +181,22 @@ export const COMMON_ISSUES: RepairIssueItem[] = [
 
 export default function SuaChuaJobScreen() {
     const router = useRouter();
+    const localParams = useLocalSearchParams<{ address?: string; lat?: string; lng?: string }>();
+    const savedLocation = useLocationStore((state) => state);
+    const setStoreLocation = useLocationStore((state) => state.setLocation);
     const insets = useSafeAreaInsets();
     const { colors, gradients, shadows, isDark } = useAppTheme();
     const { t } = useI18n();
 
-    // 1. Địa điểm sửa chữa
-    const [address, setAddress] = useState('');
-    const [coords, setCoords] = useState<Coords | null>(null);
+    // 1. Địa điểm sửa chữa (Chỉ tự động điền khi bật định vị isAutoLocationEnabled hoặc nhận từ params)
+    const [address, setAddress] = useState(
+        localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '')
+    );
+    const [coords, setCoords] = useState<Coords | null>(
+        (localParams.lat && localParams.lng)
+            ? { lat: parseFloat(localParams.lat), lng: parseFloat(localParams.lng) }
+            : (savedLocation.isAutoLocationEnabled && savedLocation.lat && savedLocation.lng ? { lat: savedLocation.lat, lng: savedLocation.lng } : null)
+    );
     const [addressPredictions, setAddressPredictions] = useState<GoongPlacePrediction[]>([]);
     const [isSearchingAddress, setIsSearchingAddress] = useState(false);
     const [isLocatingAddress, setIsLocatingAddress] = useState(false);
@@ -193,8 +204,30 @@ export default function SuaChuaJobScreen() {
 
     // Modal Goong Maps
     const [isMapPickerOpen, setIsMapPickerOpen] = useState(false);
-    const [pickerCoords, setPickerCoords] = useState<Coords>({ lat: 10.7769, lng: 106.7009 });
-    const initialMapCoordsRef = useRef<Coords>({ lat: 10.7769, lng: 106.7009 });
+    const [pickerCoords, setPickerCoords] = useState<Coords>({
+        lat: parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 10.7769),
+        lng: parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 106.7009),
+    });
+    const initialMapCoordsRef = useRef<Coords>({
+        lat: parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 10.7769),
+        lng: parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 106.7009),
+    });
+
+    useEffect(() => {
+        // Chỉ tự động điền nếu có params cụ thể hoặc khi bật định vị
+        const initialAddr = localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '');
+        const initialLat = parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 0);
+        const initialLng = parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 0);
+
+        if (initialAddr && !address) {
+            setAddress(initialAddr);
+        }
+        if (initialLat && initialLng && !coords) {
+            setCoords({ lat: initialLat, lng: initialLng });
+            setPickerCoords({ lat: initialLat, lng: initialLng });
+            initialMapCoordsRef.current = { lat: initialLat, lng: initialLng };
+        }
+    }, [localParams.address, localParams.lat, localParams.lng, savedLocation.isAutoLocationEnabled]);
     const [isMapLoading, setIsMapLoading] = useState(false);
     const [pickerAddress, setPickerAddress] = useState('');
     const [isPickerResolving, setIsPickerResolving] = useState(false);
@@ -362,6 +395,9 @@ export default function SuaChuaJobScreen() {
     const [selectedVoucher, setSelectedVoucher] = useState<VoucherItem | null>(null);
     const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
     const [voucherInputCode, setVoucherInputCode] = useState('');
+
+    // 7. Phương thức thanh toán (Theo đặc tả PhuongThucThanhToanTrenFormDichVu.md)
+    const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<SelectedPaymentMethod | null>(null);
 
     // Pre-cache tọa độ người dùng
     useEffect(() => {
@@ -669,6 +705,28 @@ export default function SuaChuaJobScreen() {
             Alert.alert(t('common.error'), 'Vui lòng nhập hoặc chọn địa chỉ cần sửa chữa.');
             return;
         }
+
+        // RÀNG BUỘC SỐ DƯ VÍ JOBFLASH KHI TÌM THỢ
+        if (selectedPaymentMethod?.type === 'WALLET' || selectedPaymentMethod?.id === 'WALLET') {
+            const isInsufficient = selectedPaymentMethod.isInsufficient ||
+                (selectedPaymentMethod.walletBalance !== undefined && selectedPaymentMethod.walletBalance < grandTotal);
+            if (isInsufficient) {
+                const bal = selectedPaymentMethod.walletBalance ?? 0;
+                const deficit = Math.max(0, grandTotal - bal);
+                Alert.alert(
+                    'Số dư Ví JobFlash không đủ',
+                    `Số dư Ví JobFlash hiện tại (${bal.toLocaleString('vi-VN')} đ) không đủ để thanh toán cho đơn dịch vụ này (${grandTotal.toLocaleString('vi-VN')} đ). Còn thiếu ${deficit.toLocaleString('vi-VN')} đ.\n\nVui lòng nạp thêm tiền vào ví hoặc chọn phương thức thanh toán khác trước khi tìm thợ.`,
+                    [
+                        { text: 'Đổi phương thức', style: 'cancel' },
+                        {
+                            text: '+ Nạp tiền ngay',
+                            onPress: () => router.push('/(shared)/payment-methods'),
+                        },
+                    ]
+                );
+                return;
+            }
+        }
         if (selectedIssues.length === 0 && !customIssueDetail.trim() && !specialNotes.trim()) {
             Alert.alert(t('common.error'), 'Vui lòng chọn ít nhất 1 đầu việc hoặc viết ghi chú mô tả công việc.');
             return;
@@ -715,6 +773,8 @@ export default function SuaChuaJobScreen() {
             voucherCode: selectedVoucher?.code,
             discountAmount: voucherDiscount,
             totalAmount: grandTotal,
+            paymentMethod: selectedPaymentMethod?.type || 'CASH',
+            paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
             booking_time: currentBookingTime,
         };
 
@@ -727,7 +787,26 @@ export default function SuaChuaJobScreen() {
         }
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
-        router.push('/(requester)/radar');
+        const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
+        const finalLng = coords?.lng || pickerCoords.lng || savedLocation.lng;
+        const finalAddress = address.trim() || savedLocation.address;
+        setStoreLocation(finalAddress, finalLat, finalLng);
+
+        router.push({
+            pathname: '/(requester)/radar',
+            params: {
+                address: finalAddress,
+                lat: String(finalLat),
+                lng: String(finalLng),
+                workersCount: String(workersCount || 1),
+                category: 'sua-chua',
+                isScanning: 'true',
+                totalPrice: String(grandTotal),
+                paymentMethod: selectedPaymentMethod?.type || 'CASH',
+                paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
+                jobNote: specialNotes || customIssueDetail || '',
+            },
+        });
     };
 
     return (
@@ -1766,6 +1845,14 @@ export default function SuaChuaJobScreen() {
                         </View>
                     </TouchableOpacity>
 
+                    {/* KHỐI CHỌN PHƯƠNG THỨC THANH TOÁN (THEO ĐẶC TẢ PhuongThucThanhToanTrenFormDichVu.md) */}
+                    <ServicePaymentMethodCard
+                        totalAmount={grandTotal}
+                        categoryKey="sua-chua"
+                        selectedMethod={selectedPaymentMethod}
+                        onSelectMethod={setSelectedPaymentMethod}
+                    />
+
                     {/* KHỐI 6: TỔNG TIỀN & ĐĂNG VIỆC */}
                     <View
                         style={[
@@ -1850,6 +1937,28 @@ export default function SuaChuaJobScreen() {
                                 Lưu ý: Tiền công chưa bao gồm chi phí vật tư. Vui lòng thanh toán tiền vật tư, linh kiện cho thợ theo hóa đơn mua hàng thực tế.
                             </Text>
                         </View>
+
+                        {/* Cảnh báo số dư ví JobFlash không đủ */}
+                        {selectedPaymentMethod?.isInsufficient && (
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#fef2f2',
+                                    padding: 10,
+                                    borderRadius: 12,
+                                    borderWidth: 1,
+                                    borderColor: '#fca5a5',
+                                    marginTop: 10,
+                                }}
+                            >
+                                <AlertCircle size={15} color="#ef4444" />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#991b1b', flex: 1 }}>
+                                    Số dư Ví JobFlash không đủ để tìm thợ. Vui lòng nạp thêm tiền.
+                                </Text>
+                            </View>
+                        )}
 
                         <TouchableOpacity
                             activeOpacity={0.88}

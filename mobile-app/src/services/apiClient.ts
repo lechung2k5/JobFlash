@@ -2,19 +2,32 @@ import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import { useAuthStore } from '../store/useAuthStore';
 
-// Tự động nhận diện IP máy chủ để điện thoại thật kết nối được qua Wi-Fi
+// Tự động nhận diện IP máy chủ dành riêng cho Mobile (Thiết bị thật qua Expo Go / Wi-Fi & Giả lập Android)
 const getBaseUrl = () => {
   try {
-    // Lấy IP của máy tính đang chạy Expo từ hostUri (ví dụ: "192.168.4.10:8081" -> "192.168.4.10")
+    // 1. Lấy IP máy tính đang chạy Expo từ hostUri (tự động cập nhật theo Wi-Fi, vd: "192.168.1.8:8081")
     const hostUri = Constants?.expoConfig?.hostUri;
-    const hostIp = hostUri ? hostUri.split(':')[0] : '192.168.4.10';
+    const hostIp = hostUri ? hostUri.split(':')[0] : null;
 
+    if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
+      return `http://${hostIp}:3000/api/v1`;
+    }
+
+    // 2. Sử dụng biến môi trường EXPO_PUBLIC_API_URL nếu có và không trỏ vào localhost
+    const envUrl = process.env.EXPO_PUBLIC_API_URL;
+    if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+      return envUrl;
+    }
+
+    // 3. Trường hợp giả lập Android standalone không có hostUri
     if (Platform.OS === 'android' && !hostUri) {
       return 'http://10.0.2.2:3000/api/v1';
     }
-    return `http://${hostIp || '192.168.4.10'}:3000/api/v1`;
+
+    // 4. Mặc định IP Wi-Fi máy tính
+    return 'http://192.168.1.8:3000/api/v1';
   } catch {
-    return 'http://192.168.4.10:3000/api/v1';
+    return 'http://192.168.1.8:3000/api/v1';
   }
 };
 
@@ -152,6 +165,12 @@ export const JobFlashAPI = {
       return request<any>('/wallet/webhook/payment-settlement', {
         method: 'POST',
         body: JSON.stringify({ phone, paidAmount }),
+      });
+    },
+    withdraw: (amount: number, methodTitle: string, pin: string) => {
+      return request<any>('/wallet/withdraw', {
+        method: 'POST',
+        body: JSON.stringify({ amount, methodTitle, pin }),
       });
     },
   },

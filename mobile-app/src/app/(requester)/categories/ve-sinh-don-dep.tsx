@@ -12,8 +12,9 @@ import {
 import { Image } from 'expo-image';
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
+import { useLocationStore } from '../../../store/useLocationStore';
 import {
     ArrowLeft,
     MapPin,
@@ -43,6 +44,7 @@ import { GoongService, GoongPlacePrediction, GOONG_MAPTILES_KEY } from '../../..
 import { JobFlashAPI } from '../../../services/apiClient';
 import { useAppTheme } from '../../../constants/theme';
 import { useI18n } from '../../../i18n';
+import ServicePaymentMethodCard, { SelectedPaymentMethod } from '../../../components/ServicePaymentMethodCard';
 import GlassBottomBar from '../../../components/GlassBottomBar';
 
 const CATE_ICON = require('../../../../assets/icon-cate/ve-sinh-don-dep.png');
@@ -191,13 +193,22 @@ export const SPACE_CONDITIONS: SpaceConditionItem[] = [
 
 export default function VeSinhDonDepJobScreen() {
     const router = useRouter();
+    const localParams = useLocalSearchParams<{ address?: string; lat?: string; lng?: string }>();
+    const savedLocation = useLocationStore((state) => state);
+    const setStoreLocation = useLocationStore((state) => state.setLocation);
     const insets = useSafeAreaInsets();
     const { colors, gradients, shadows, isDark } = useAppTheme();
     const { t } = useI18n();
 
-    // 1. Địa điểm dọn dẹp
-    const [address, setAddress] = useState('');
-    const [coords, setCoords] = useState<Coords | null>(null);
+    // 1. Địa điểm dọn dẹp (Chỉ tự động điền khi bật định vị isAutoLocationEnabled hoặc nhận từ params)
+    const [address, setAddress] = useState(
+        localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '')
+    );
+    const [coords, setCoords] = useState<Coords | null>(
+        (localParams.lat && localParams.lng)
+            ? { lat: parseFloat(localParams.lat), lng: parseFloat(localParams.lng) }
+            : (savedLocation.isAutoLocationEnabled && savedLocation.lat && savedLocation.lng ? { lat: savedLocation.lat, lng: savedLocation.lng } : null)
+    );
     const [addressPredictions, setAddressPredictions] = useState<GoongPlacePrediction[]>([]);
     const [isSearchingAddress, setIsSearchingAddress] = useState(false);
     const [isLocatingAddress, setIsLocatingAddress] = useState(false);
@@ -205,8 +216,30 @@ export default function VeSinhDonDepJobScreen() {
 
     // Modal chọn vị trí trên bản đồ Goong
     const [isMapPickerOpen, setIsMapPickerOpen] = useState(false);
-    const [pickerCoords, setPickerCoords] = useState<Coords>({ lat: 10.7769, lng: 106.7009 });
-    const initialMapCoordsRef = useRef<Coords>({ lat: 10.7769, lng: 106.7009 });
+    const [pickerCoords, setPickerCoords] = useState<Coords>({
+        lat: parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 10.7769),
+        lng: parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 106.7009),
+    });
+    const initialMapCoordsRef = useRef<Coords>({
+        lat: parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 10.7769),
+        lng: parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 106.7009),
+    });
+
+    useEffect(() => {
+        // Chỉ tự động điền nếu có params cụ thể hoặc khi bật định vị
+        const initialAddr = localParams.address || (savedLocation.isAutoLocationEnabled ? savedLocation.address : '');
+        const initialLat = parseFloat(localParams.lat || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lat : 0);
+        const initialLng = parseFloat(localParams.lng || '') || (savedLocation.isAutoLocationEnabled ? savedLocation.lng : 0);
+
+        if (initialAddr && !address) {
+            setAddress(initialAddr);
+        }
+        if (initialLat && initialLng && !coords) {
+            setCoords({ lat: initialLat, lng: initialLng });
+            setPickerCoords({ lat: initialLat, lng: initialLng });
+            initialMapCoordsRef.current = { lat: initialLat, lng: initialLng };
+        }
+    }, [localParams.address, localParams.lat, localParams.lng, savedLocation.isAutoLocationEnabled]);
     const [isMapLoading, setIsMapLoading] = useState(false);
     const [pickerAddress, setPickerAddress] = useState('');
     const [isPickerResolving, setIsPickerResolving] = useState(false);
@@ -250,6 +283,9 @@ export default function VeSinhDonDepJobScreen() {
     const [selectedVoucher, setSelectedVoucher] = useState<VoucherItem | null>(null);
     const [isVoucherModalOpen, setIsVoucherModalOpen] = useState(false);
     const [voucherInputCode, setVoucherInputCode] = useState('');
+
+    // 7. Phương thức thanh toán (Theo đặc tả PhuongThucThanhToanTrenFormDichVu.md)
+    const [selectedPaymentMethod, setSelectedPaymentMethod] = useState<SelectedPaymentMethod | null>(null);
 
     // Pre-cache tọa độ người dùng khi vào màn hình
     useEffect(() => {
@@ -365,6 +401,7 @@ export default function VeSinhDonDepJobScreen() {
         const detail = await GoongService.getPlaceDetail(item.placeId);
         if (detail && detail.latitude && detail.longitude) {
             setCoords({ lat: detail.latitude, lng: detail.longitude });
+            setStoreLocation(item.description, detail.latitude, detail.longitude);
         }
     };
 
@@ -376,6 +413,7 @@ export default function VeSinhDonDepJobScreen() {
             if (loc) {
                 setAddress(loc.address);
                 setCoords({ lat: loc.latitude, lng: loc.longitude });
+                setStoreLocation(loc.address, loc.latitude, loc.longitude);
                 setAddressPredictions([]);
             }
         } catch {
@@ -660,6 +698,28 @@ export default function VeSinhDonDepJobScreen() {
             Alert.alert(t('common.error'), 'Vui lòng nhập hoặc chọn địa chỉ cần dọn dẹp.');
             return;
         }
+
+        // RÀNG BUỘC SỐ DƯ VÍ JOBFLASH KHI TÌM THỢ
+        if (selectedPaymentMethod?.type === 'WALLET' || selectedPaymentMethod?.id === 'WALLET') {
+            const isInsufficient = selectedPaymentMethod.isInsufficient ||
+                (selectedPaymentMethod.walletBalance !== undefined && selectedPaymentMethod.walletBalance < grandTotal);
+            if (isInsufficient) {
+                const bal = selectedPaymentMethod.walletBalance ?? 0;
+                const deficit = Math.max(0, grandTotal - bal);
+                Alert.alert(
+                    'Số dư Ví JobFlash không đủ',
+                    `Số dư Ví JobFlash hiện tại (${bal.toLocaleString('vi-VN')} đ) không đủ để thanh toán cho đơn dịch vụ này (${grandTotal.toLocaleString('vi-VN')} đ). Còn thiếu ${deficit.toLocaleString('vi-VN')} đ.\n\nVui lòng nạp thêm tiền vào ví hoặc đổi phương thức thanh toán trước khi tìm thợ.`,
+                    [
+                        { text: 'Đổi phương thức', style: 'cancel' },
+                        {
+                            text: '+ Nạp tiền ngay',
+                            onPress: () => router.push('/(shared)/payment-methods'),
+                        },
+                    ]
+                );
+                return;
+            }
+        }
         if (selectedTasks.length === 0 && !customTaskNote.trim() && !specialNotes.trim()) {
             Alert.alert(t('common.error'), 'Vui lòng chọn ít nhất 1 đầu việc hoặc viết ghi chú mô tả công việc.');
             return;
@@ -705,6 +765,8 @@ export default function VeSinhDonDepJobScreen() {
             voucherCode: selectedVoucher?.code,
             discountAmount: voucherDiscount,
             totalAmount: grandTotal,
+            paymentMethod: selectedPaymentMethod?.type || 'CASH',
+            paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
             booking_time: currentBookingTime,
         };
 
@@ -717,7 +779,26 @@ export default function VeSinhDonDepJobScreen() {
         }
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
-        router.push('/(requester)/radar');
+        const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
+        const finalLng = coords?.lng || pickerCoords.lng || savedLocation.lng;
+        const finalAddress = address.trim() || savedLocation.address;
+        setStoreLocation(finalAddress, finalLat, finalLng);
+
+        router.push({
+            pathname: '/(requester)/radar',
+            params: {
+                address: finalAddress,
+                lat: String(finalLat),
+                lng: String(finalLng),
+                workersCount: String(workersCount || 1),
+                category: 've-sinh-don-dep',
+                isScanning: 'true',
+                totalPrice: String(grandTotal),
+                paymentMethod: selectedPaymentMethod?.type || 'CASH',
+                paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
+                jobNote: specialNotes || '',
+            },
+        });
     };
 
     return (
@@ -1922,6 +2003,14 @@ export default function VeSinhDonDepJobScreen() {
                         </View>
                     </TouchableOpacity>
 
+                    {/* KHỐI CHỌN PHƯƠNG THỨC THANH TOÁN (THEO ĐẶC TẢ PhuongThucThanhToanTrenFormDichVu.md) */}
+                    <ServicePaymentMethodCard
+                        totalAmount={grandTotal}
+                        categoryKey="ve-sinh-don-dep"
+                        selectedMethod={selectedPaymentMethod}
+                        onSelectMethod={setSelectedPaymentMethod}
+                    />
+
                     {/* KHỐI 6: TỔNG DỰ TOÁN CƯỚC PHÍ & NÚT ĐĂNG VIỆC */}
                     <View
                         style={[
@@ -2033,6 +2122,28 @@ export default function VeSinhDonDepJobScreen() {
                                 <AlertCircle size={14} color={colors.textSecondary} />
                                 <Text style={{ fontSize: 12, color: colors.textSecondary, flex: 1 }}>
                                     Vui lòng nhập địa chỉ và chọn đầu việc để tính giá
+                                </Text>
+                            </View>
+                        )}
+
+                        {/* Cảnh báo số dư ví JobFlash không đủ */}
+                        {selectedPaymentMethod?.isInsufficient && (
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 6,
+                                    backgroundColor: '#fef2f2',
+                                    padding: 10,
+                                    borderRadius: 12,
+                                    borderWidth: 1,
+                                    borderColor: '#fca5a5',
+                                    marginTop: 10,
+                                }}
+                            >
+                                <AlertCircle size={15} color="#ef4444" />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#991b1b', flex: 1 }}>
+                                    Số dư Ví JobFlash không đủ để tìm thợ. Vui lòng nạp thêm tiền.
                                 </Text>
                             </View>
                         )}

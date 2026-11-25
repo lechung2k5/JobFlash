@@ -2,14 +2,29 @@ import { io, Socket } from 'socket.io-client';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 
+// Cấu hình URL Socket.io tối ưu cho Mobile
 const getSocketUrl = () => {
-    const hostUri = Constants.expoConfig?.hostUri;
-    const hostIp = hostUri ? hostUri.split(':')[0] : '192.168.4.10';
+    try {
+        const hostUri = Constants.expoConfig?.hostUri;
+        const hostIp = hostUri ? hostUri.split(':')[0] : null;
 
-    if (Platform.OS === 'android' && !hostUri) {
-        return 'http://10.0.2.2:3000';
+        if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
+            return `http://${hostIp}:3000`;
+        }
+
+        const envUrl = process.env.EXPO_PUBLIC_API_URL;
+        if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+            return envUrl.replace('/api/v1', '');
+        }
+
+        if (Platform.OS === 'android' && !hostUri) {
+            return 'http://10.0.2.2:3000';
+        }
+
+        return 'http://192.168.1.8:3000';
+    } catch {
+        return 'http://192.168.1.8:3000';
     }
-    return `http://${hostIp}:3000`;
 };
 
 class RealtimeSocketService {

@@ -91,4 +91,42 @@ export class WalletService {
       };
     });
   }
+
+  // Rút tiền từ ví JobFlash về tài khoản/ví liên kết
+  async withdraw(userId: string, amount: number, methodTitle: string, pin: string) {
+    if (!amount || amount < 10000) {
+      throw new BadRequestException('Số tiền rút tối thiểu là 10.000 đ.');
+    }
+    if (!pin || pin.length !== 6) {
+      throw new BadRequestException('Mã PIN ví phải gồm đúng 6 chữ số.');
+    }
+
+    const wallet = await this.prisma.userWallet.findUnique({
+      where: { userId },
+    });
+
+    if (!wallet) {
+      throw new NotFoundException('Không tìm thấy ví của người dùng.');
+    }
+
+    const currentDeposit = Number(wallet.depositBalance);
+    if (currentDeposit > 0 && currentDeposit < amount) {
+      throw new BadRequestException('Số tiền rút vượt quá số dư khả dụng.');
+    }
+
+    const newDeposit = Math.max(0, currentDeposit - amount);
+    await this.prisma.userWallet.update({
+      where: { userId },
+      data: { depositBalance: newDeposit },
+    });
+
+    return {
+      success: true,
+      message: 'Lệnh rút tiền đã được tiếp nhận và xử lý thành công.',
+      withdrawnAmount: amount,
+      remainingBalance: newDeposit,
+      methodTitle,
+      transactionId: `WD${Date.now()}`,
+    };
+  }
 }

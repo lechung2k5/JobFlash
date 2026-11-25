@@ -65,3 +65,39 @@ exports.jsxDEV = (0, wrap_jsx_1.default)(jsx_runtime_1.default.jsxDEV || react_j
     }
 }
 
+// 4. Patch web/color-scheme.js to avoid throwing unhandled exception when darkMode is 'media'
+const colorSchemeWebPath = path.join(baseDir, 'web', 'color-scheme.js');
+if (fs.existsSync(colorSchemeWebPath)) {
+    let content = fs.readFileSync(colorSchemeWebPath, 'utf8');
+    let modified = false;
+
+    // Remove any accidental top-level return if previously patched
+    if (content.includes('darkModeValue = flags[1];\r\n        if (darkMode === "media") return;')) {
+        content = content.replace('darkModeValue = flags[1];\r\n        if (darkMode === "media") return;', 'darkModeValue = flags[1];');
+        modified = true;
+    }
+    if (content.includes('darkModeValue = flags[1];\n        if (darkMode === "media") return;')) {
+        content = content.replace('darkModeValue = flags[1];\n        if (darkMode === "media") return;', 'darkModeValue = flags[1];');
+        modified = true;
+    }
+
+    // Prevent throwing in set(value)
+    const throwTarget = `if (darkMode === "media") {
+            throw new Error("Cannot manually set color scheme, as dark mode is type 'media'. Please use StyleSheet.setFlag('darkMode', 'class')");
+        }`;
+    const throwTargetCrlf = `if (darkMode === "media") {\r\n            throw new Error("Cannot manually set color scheme, as dark mode is type 'media'. Please use StyleSheet.setFlag('darkMode', 'class')");\r\n        }`;
+
+    if (content.includes(throwTarget)) {
+        content = content.replace(throwTarget, 'if (darkMode === "media") { return; }');
+        modified = true;
+    } else if (content.includes(throwTargetCrlf)) {
+        content = content.replace(throwTargetCrlf, 'if (darkMode === "media") { return; }');
+        modified = true;
+    }
+
+    if (modified) {
+        fs.writeFileSync(colorSchemeWebPath, content, 'utf8');
+        console.log('[patch-css-interop] Patched web/color-scheme.js to prevent darkMode media crash.');
+    }
+}
+

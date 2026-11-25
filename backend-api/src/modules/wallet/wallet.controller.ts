@@ -24,4 +24,17 @@ export class WalletController {
   ) {
     return this.walletService.handlePaymentWebhook(phone, paidAmount);
   }
+
+  @Post('withdraw')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'))
+  @ApiOperation({ summary: 'Rút tiền từ ví JobFlash về tài khoản/ví liên kết' })
+  async withdraw(
+    @Request() req: any,
+    @Body('amount') amount: number,
+    @Body('methodTitle') methodTitle: string,
+    @Body('pin') pin: string,
+  ) {
+    return this.walletService.withdraw(req.user.id, amount, methodTitle, pin);
+  }
 }

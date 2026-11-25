@@ -4,10 +4,18 @@ import { PrismaClient } from '@prisma/client';
 @Injectable()
 export class PrismaService extends PrismaClient implements OnModuleInit, OnModuleDestroy {
   async onModuleInit() {
-    await this.$connect();
+    try {
+      await this.$connect();
+      console.log('✅ Kết nối PostgreSQL (PostGIS) thành công.');
+    } catch (error: any) {
+      console.warn('⚠️ [Prisma] Chưa kết nối được PostgreSQL tại localhost:5499:', error.message);
+      console.warn('💡 Gợi ý: Hãy bật Docker Desktop và chạy lệnh "docker compose up -d" nếu cần lưu Database.');
+    }
   }
 
   async onModuleDestroy() {
-    await this.$disconnect();
+    try {
+      await this.$disconnect();
+    } catch (_) {}
   }
 }
