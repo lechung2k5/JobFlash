@@ -768,6 +768,18 @@ export default function ChuyenMonJobScreen() {
                         const finalAddress = address.trim() || savedLocation.address;
                         setStoreLocation(finalAddress, finalLat, finalLng);
 
+                        const taskLabels = selectedTasks.map((id) => TECH_TASKS.find((t) => t.id === id)?.label || id);
+                        const fullJobNote = [
+                            `Lĩnh vực: ${specialtyTitle}${tierObj?.label ? ` (${tierObj.label})` : ''}`,
+                            `Máy móc: ${workerBringsTools ? 'Thợ tự mang đồ nghề' : 'Chủ nhà có sẵn thiết bị'}`,
+                            `Vật tư: ${materialLabel}`,
+                            taskLabels.length > 0 ? `Đầu việc: ${taskLabels.join(', ')}` : '',
+                            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+                            siteDetail.trim() ? `Chi tiết vị trí: ${siteDetail.trim()}` : '',
+                            customTaskDetail.trim() ? `Mô tả: ${customTaskDetail.trim()}` : '',
+                            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+                        ].filter(Boolean).join(' | ');
+
                         router.push({
                             pathname: '/(requester)/radar',
                             params: {
@@ -780,7 +792,7 @@ export default function ChuyenMonJobScreen() {
                                 totalPrice: String(grandTotal),
                                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                                jobNote: specialNotes || customTaskDetail || '',
+                                jobNote: fullJobNote,
                             },
                         });
                     },

@@ -5,12 +5,21 @@ import { useAuthStore } from '../store/useAuthStore';
 // Tự động nhận diện IP máy chủ dành riêng cho Mobile (Thiết bị thật qua Expo Go / Wi-Fi & Giả lập Android)
 const getBaseUrl = () => {
   try {
+    // 0. Trên trình duyệt Web: dùng trực tiếp hostname hiện tại (localhost hoặc LAN IP)
+    if (Platform.OS === 'web') {
+      const webHost =
+        typeof window !== 'undefined' && window.location?.hostname
+          ? window.location.hostname
+          : 'localhost';
+      return `http://${webHost}:3001/api/v1`;
+    }
+
     // 1. Lấy IP máy tính đang chạy Expo từ hostUri (tự động cập nhật theo Wi-Fi, vd: "192.168.1.8:8081")
     const hostUri = Constants?.expoConfig?.hostUri;
     const hostIp = hostUri ? hostUri.split(':')[0] : null;
 
     if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
-      return `http://${hostIp}:3000/api/v1`;
+      return `http://${hostIp}:3001/api/v1`;
     }
 
     // 2. Sử dụng biến môi trường EXPO_PUBLIC_API_URL nếu có và không trỏ vào localhost
@@ -21,13 +30,13 @@ const getBaseUrl = () => {
 
     // 3. Trường hợp giả lập Android standalone không có hostUri
     if (Platform.OS === 'android' && !hostUri) {
-      return 'http://10.0.2.2:3000/api/v1';
+      return 'http://10.0.2.2:3001/api/v1';
     }
 
     // 4. Mặc định IP Wi-Fi máy tính
-    return 'http://192.168.1.8:3000/api/v1';
+    return 'http://192.168.1.8:3001/api/v1';
   } catch {
-    return 'http://192.168.1.8:3000/api/v1';
+    return 'http://192.168.1.8:3001/api/v1';
   }
 };
 
@@ -103,6 +112,26 @@ export const JobFlashAPI = {
         method: 'PUT',
         body: JSON.stringify({ role }),
       }),
+    toggleWorkerOnline: (isOnline: boolean, latitude?: number, longitude?: number) =>
+      request<any>('/users/worker-online', {
+        method: 'PUT',
+        body: JSON.stringify({ isOnline, latitude, longitude }),
+      }),
+    savePushToken: (pushToken: string) =>
+      request<{ success: boolean }>('/users/push-token', {
+        method: 'PUT',
+        body: JSON.stringify({ pushToken }),
+      }),
+    getMySupportTickets: () => request<any[]>('/users/support-tickets'),
+    submitSupportTicket: (data: { subject: string; message: string; category?: string }) =>
+      request<{ success: boolean; ticketId: string; message: string }>('/users/support-ticket', {
+        method: 'POST',
+        body: JSON.stringify(data),
+      }),
+    deleteAccount: () =>
+      request<{ success: boolean; message: string }>('/users/me', {
+        method: 'DELETE',
+      }),
   },
 
   // Upload Cloudinary APIs
@@ -142,18 +171,87 @@ export const JobFlashAPI = {
         body: JSON.stringify(jobData),
       }),
 
-    findNearestWorkers: (lat: number, lng: number, radiusKm: number = 10) =>
-      request<any[]>(`/jobs/nearest-workers?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}`),
+    findNearestWorkers: (lat: number, lng: number, radiusKm: number = 10, category?: string) =>
+      request<any[]>(
+        `/jobs/nearest-workers?lat=${lat}&lng=${lng}&radiusKm=${radiusKm}${category ? `&category=${encodeURIComponent(category)}` : ''}`
+      ),
+
+    getAvailableJobs: (lat?: number, lng?: number, radiusKm: number = 15) => {
+      const params = new URLSearchParams();
+      if (lat !== undefined) params.append('lat', String(lat));
+      if (lng !== undefined) params.append('lng', String(lng));
+      params.append('radiusKm', String(radiusKm));
+      return request<any[]>(`/jobs/available?${params.toString()}`);
+    },
+
+    getMyActiveJob: () => request<{ requesterJob: any; workerAssignment: any }>('/jobs/my-active'),
+
+    getHistory: (page = 1, limit = 10) =>
+      request<{
+        page: number;
+        limit: number;
+        requesterJobs: any[];
+        requesterTotal: number;
+        hasMoreRequester: boolean;
+        workerAssignments: any[];
+        workerTotal: number;
+        hasMoreWorker: boolean;
+      }>(`/jobs/history?page=${page}&limit=${limit}`),
+
+    getJobById: (jobId: string) => request<any>(`/jobs/${jobId}`),
+
+    cancelJob: (jobId: string) =>
+      request<any>(`/jobs/${jobId}/cancel`, {
+        method: 'POST',
+      }),
 
     acceptJob: (jobId: string) =>
       request<any>(`/jobs/${jobId}/accept`, {
         method: 'POST',
       }),
 
+    updateAssignmentStatus: (
+      assignmentId: string,
+      status: 'ON_THE_WAY' | 'ARRIVED' | 'IN_PROGRESS',
+      pickupImageUrl?: string
+    ) =>
+      request<any>(`/jobs/assignments/${assignmentId}/status`, {
+        method: 'PATCH',
+        body: JSON.stringify({ status, ...(pickupImageUrl ? { pickupImageUrl } : {}) }),
+      }),
+
+    cancelAssignment: (assignmentId: string, reason: string) =>
+      request<any>(`/jobs/assignments/${assignmentId}/cancel`, {
+        method: 'POST',
+        body: JSON.stringify({ reason }),
+      }),
+
     completeAssignment: (assignmentId: string, proofImageUrl?: string) =>
       request<any>(`/jobs/assignments/${assignmentId}/complete`, {
         method: 'POST',
         body: JSON.stringify({ proofImageUrl }),
+      }),
+
+    getJobMessages: (jobId: string, partnerId?: string) =>
+      request<any[]>(
+        `/jobs/${jobId}/messages${partnerId ? `?partnerId=${encodeURIComponent(partnerId)}` : ''}`,
+      ),
+
+    rateJob: (
+      jobId: string,
+      rating: number,
+      comment?: string,
+      workerRatings?: Array<{ workerId: string; rating: number; comment?: string }>,
+    ) =>
+      request<any>(`/jobs/${jobId}/rate`, {
+        method: 'POST',
+        body: JSON.stringify({ rating, comment, workerRatings }),
+      }),
+
+    validateVoucher: (code: string, orderAmount: number) =>
+      request<{ valid: boolean; code: string; title: string; discountAmount: number }>('/jobs/validate-voucher', {
+        method: 'POST',
+        body: JSON.stringify({ code, orderAmount }),
       }),
   },
 
@@ -171,6 +269,12 @@ export const JobFlashAPI = {
       return request<any>('/wallet/withdraw', {
         method: 'POST',
         body: JSON.stringify({ amount, methodTitle, pin }),
+      });
+    },
+    deposit: (amount: number, methodTitle?: string) => {
+      return request<any>('/wallet/deposit', {
+        method: 'POST',
+        body: JSON.stringify({ amount, methodTitle }),
       });
     },
   },

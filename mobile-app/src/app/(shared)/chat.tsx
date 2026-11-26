@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
     View,
     Text,
@@ -9,129 +9,325 @@ import {
     Platform,
     Modal,
     Linking,
-    Alert
+    Alert,
+    ActivityIndicator,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { Image } from 'expo-image';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import * as Location from 'expo-location';
 import {
     ArrowLeft,
     Phone,
     Paperclip,
     Send,
-    Camera,
     PhoneCall,
     Globe,
     X,
-    CheckCheck
+    CheckCheck,
+    MessageSquareOff,
+    MapPin,
+    ExternalLink,
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
-import { THEME } from '../../constants/theme';
+import { useJobTrackingStore } from '../../store/useJobTrackingStore';
+import { useAppTheme } from '../../constants/theme';
+import { useI18n } from '../../i18n';
+import { JobFlashAPI } from '../../services/apiClient';
+import { SocketClient } from '../../services/socketClient';
+
+const getImagePicker = () => {
+    try {
+        const pkg = 'expo-image-picker';
+        return require(pkg);
+    } catch {
+        return null;
+    }
+};
 
 interface MessageItem {
-    id: number;
-    sender: 'worker' | 'requester';
+    id: string;
+    senderId: string;
     text?: string;
     imageUrl?: string;
-    time: string;
+    createdAt: string;
+    sender?: {
+        id: string;
+        fullName?: string;
+        avatarUrl?: string;
+    };
 }
+
+const WORKER_QUICK_REPLIES = {
+    vi: [
+        'Em đang di chuyển tới ạ',
+        'Em đã tới điểm hẹn rồi ạ',
+        'Anh/chị ra nhận giúp em nhé',
+        'Đường hơi kẹt, em tới trễ 5 phút',
+    ],
+    en: [
+        'I am on my way',
+        'I have arrived at the location',
+        'Please come out when ready',
+        'Traffic is heavy, ~5 mins late',
+    ],
+};
+
+const REQUESTER_QUICK_REPLIES = {
+    vi: [
+        'Tới nơi gọi mình nhé',
+        'Mình đang xuống ngay đây',
+        'Nhớ chụp ảnh hàng hóa giúp mình nhé',
+        'Cảm ơn bạn nhiều!',
+    ],
+    en: [
+        'Call me when you arrive',
+        'Coming down right now',
+        'Please remember to take a photo',
+        'Thank you!',
+    ],
+};
 
 export default function ChatScreen() {
     const router = useRouter();
+    const params = useLocalSearchParams<{
+        jobId?: string;
+        partnerId?: string;
+        partnerName?: string;
+        partnerPhone?: string;
+        partnerAvatar?: string;
+    }>();
     const userRole = useAuthStore((state) => state.userRole);
+    const currentUser = useAuthStore((state) => state.user);
+    const activeJob = useJobTrackingStore((state) => state.activeJob);
+    const activeWorkerAssignment = useJobTrackingStore((state) => state.activeWorkerAssignment);
+    const { colors, gradients, shadows } = useAppTheme();
+    const { t, language } = useI18n();
 
-    const partner = {
-        name: userRole === 'worker' ? 'Hoàng Long' : 'Lê Chung',
-        role: userRole === 'worker' ? 'Người Thuê Việc' : 'Đối Tác Thợ',
-        phone: '0912 345 678',
-        initials: userRole === 'worker' ? 'HL' : 'LC',
-    };
+    const jobId =
+        params.jobId ||
+        (userRole === 'worker' ? activeWorkerAssignment?.jobId : activeJob?.id);
 
-    const [messages, setMessages] = useState<MessageItem[]>([
-        {
-            id: 1,
-            sender: 'worker',
-            text: 'Chào anh, em đang chạy tới địa điểm bốc xếp đây ạ!',
-            time: '14:20',
-        },
-        {
-            id: 2,
-            sender: 'requester',
-            text: 'Ok em nhé, cổng số 2 đường Nguyễn Hữu Thọ, tới alo anh.',
-            time: '14:21',
-        },
-        {
-            id: 3,
-            sender: 'worker',
-            text: 'Em đã tới cổng số 2 và chụp ảnh vị trí đứng đây anh xem đúng chưa nhé:',
-            time: '14:25',
-        },
-        {
-            id: 4,
-            sender: 'worker',
-            imageUrl: 'https://images.unsplash.com/photo-1586528116311-ad8dd3c8310d?w=600&auto=format&fit=crop&q=80',
-            time: '14:25',
-        },
-    ]);
+    const partnerId =
+        params.partnerId ||
+        (userRole === 'worker' ? '' : activeJob?.workers?.[0]?.id || '');
 
+    const partner =
+        userRole === 'worker'
+            ? {
+                  name:
+                      params.partnerName ||
+                      activeWorkerAssignment?.requesterName ||
+                      (language === 'vi' ? 'Người thuê' : 'Client'),
+                  role: language === 'vi' ? 'Người Thuê Việc' : 'Client',
+                  phone: params.partnerPhone || activeWorkerAssignment?.requesterPhone || '',
+                  avatarUrl: params.partnerAvatar || '',
+              }
+            : {
+                  name:
+                      params.partnerName ||
+                      activeJob?.workers?.[0]?.name ||
+                      (language === 'vi' ? 'Đối tác thợ' : 'Worker'),
+                  role: language === 'vi' ? 'Đối Tác Thợ' : 'Worker',
+                  phone: params.partnerPhone || activeJob?.workers?.[0]?.phone || '',
+                  avatarUrl: params.partnerAvatar || activeJob?.workers?.[0]?.avatarUrl || '',
+              };
+
+    const partnerInitials =
+        partner.name
+            .split(' ')
+            .filter(Boolean)
+            .slice(-2)
+            .map((w) => w[0]?.toUpperCase() || '')
+            .join('') || 'JF';
+
+    const quickReplies =
+        userRole === 'worker'
+            ? WORKER_QUICK_REPLIES[language === 'vi' ? 'vi' : 'en']
+            : REQUESTER_QUICK_REPLIES[language === 'vi' ? 'vi' : 'en'];
+
+    const [messages, setMessages] = useState<MessageItem[]>([]);
+    const [loading, setLoading] = useState<boolean>(false);
+    const [uploadingImage, setUploadingImage] = useState<boolean>(false);
+    const [sendingLocation, setSendingLocation] = useState<boolean>(false);
     const [inputMsg, setInputMsg] = useState('');
     const [showCallModal, setShowCallModal] = useState(false);
+    const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+    const scrollRef = useRef<ScrollView>(null);
 
-    // Gửi tin nhắn văn bản
+    useEffect(() => {
+        if (!jobId) return;
+        let isMounted = true;
+        setLoading(true);
+        useJobTrackingStore.getState().clearUnreadChat();
+
+        SocketClient.emit('job:join_room', { jobId });
+
+        JobFlashAPI.jobs
+            .getJobMessages(jobId, partnerId || undefined)
+            .then((list) => {
+                if (isMounted && Array.isArray(list)) {
+                    setMessages(list);
+                    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: false }), 100);
+                }
+            })
+            .catch(() => {})
+            .finally(() => {
+                if (isMounted) setLoading(false);
+            });
+
+        const offNewMsg = SocketClient.on('chat:new_message', (msg: MessageItem & { jobId?: string; receiverId?: string }) => {
+            if (!msg?.id) return;
+            if (msg.jobId && msg.jobId !== jobId) return;
+            if (partnerId && msg.receiverId) {
+                const isThisPair =
+                    (msg.senderId === partnerId && msg.receiverId === currentUser?.id) ||
+                    (msg.senderId === currentUser?.id && msg.receiverId === partnerId);
+                if (!isThisPair) return;
+            }
+            setMessages((prev) => {
+                if (prev.some((m) => m.id === msg.id)) return prev;
+                return [...prev, msg];
+            });
+            setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 80);
+        });
+
+        return () => {
+            isMounted = false;
+            offNewMsg();
+        };
+    }, [jobId, partnerId, currentUser?.id]);
+
+    const sendTextMessage = (rawText: string) => {
+        const cleanText = rawText.trim();
+        if (!cleanText || !jobId || !currentUser?.id) return;
+
+        SocketClient.emit('chat:send_message', {
+            jobId,
+            senderId: currentUser.id,
+            receiverId: partnerId || undefined,
+            text: cleanText,
+        });
+    };
+
     const handleSendText = () => {
         if (!inputMsg.trim()) return;
-        const newMsg: MessageItem = {
-            id: Date.now(),
-            sender: userRole === 'worker' ? 'worker' : 'requester',
-            text: inputMsg,
-            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-        };
-        setMessages((prev) => [...prev, newMsg]);
+        sendTextMessage(inputMsg);
         setInputMsg('');
     };
 
-    // Mô phỏng đính kèm gửi ảnh (chuẩn bị cho S3 Upload)
+    const handleShareLocation = async () => {
+        if (!jobId || !currentUser?.id) return;
+        setSendingLocation(true);
+        try {
+            const { status } = await Location.requestForegroundPermissionsAsync();
+            if (status !== 'granted') {
+                Alert.alert(
+                    t('common.error'),
+                    language === 'vi' ? 'Vui lòng cấp quyền vị trí để chia sẻ GPS.' : 'Please grant location permission.'
+                );
+                return;
+            }
+            const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+            const url = `https://www.google.com/maps?q=${loc.coords.latitude},${loc.coords.longitude}`;
+            sendTextMessage(
+                language === 'vi'
+                    ? `📍 Vị trí hiện tại của tôi:\n${url}`
+                    : `📍 My current location:\n${url}`
+            );
+        } catch {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Không thể lấy vị trí hiện tại.' : 'Cannot get current location.');
+        } finally {
+            setSendingLocation(false);
+        }
+    };
+
+    const uploadAndSendAsset = async (asset: any) => {
+        if (!jobId || !currentUser?.id) return;
+        setUploadingImage(true);
+        try {
+            const fileData = asset.base64
+                ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+                : asset.uri;
+            const res = await JobFlashAPI.upload.uploadImage(fileData, 'jobflash/chat');
+            const imageUrl = res?.data?.url;
+            if (!imageUrl) throw new Error('Upload failed');
+            SocketClient.emit('chat:send_message', {
+                jobId,
+                senderId: currentUser.id,
+                receiverId: partnerId || undefined,
+                imageUrl,
+            });
+        } catch (err: any) {
+            Alert.alert(t('common.error'), err?.message || (language === 'vi' ? 'Không thể gửi ảnh.' : 'Failed to send photo.'));
+        } finally {
+            setUploadingImage(false);
+        }
+    };
+
     const handlePickAndSendImage = () => {
+        if (!jobId) return;
+        const ImagePicker = getImagePicker();
+        if (!ImagePicker) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Thiết bị chưa hỗ trợ chọn ảnh.' : 'Image picker unavailable.');
+            return;
+        }
+
         Alert.alert(
-            'Gửi hình ảnh',
-            'Chọn nguồn tải ảnh hiện trường lên lưu trữ S3:',
+            language === 'vi' ? 'Gửi hình ảnh' : 'Send Photo',
+            language === 'vi' ? 'Chọn nguồn ảnh để gửi:' : 'Choose photo source:',
             [
                 {
-                    text: 'Chụp ảnh từ Camera',
-                    onPress: () => {
-                        const newImgMsg: MessageItem = {
-                            id: Date.now(),
-                            sender: userRole === 'worker' ? 'worker' : 'requester',
-                            imageUrl: 'https://images.unsplash.com/photo-1541888946425-d0fbb186156f?w=600&auto=format&fit=crop&q=80',
-                            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                        };
-                        setMessages((prev) => [...prev, newImgMsg]);
+                    text: language === 'vi' ? 'Chụp ảnh từ Camera' : 'Take Photo',
+                    onPress: async () => {
+                        try {
+                            const { status } = await ImagePicker.requestCameraPermissionsAsync();
+                            if (status !== 'granted') return;
+                            const result = await ImagePicker.launchCameraAsync({
+                                mediaTypes: ['images'],
+                                quality: 0.65,
+                                base64: true,
+                            });
+                            if (!result.canceled && result.assets?.[0]) {
+                                await uploadAndSendAsset(result.assets[0]);
+                            }
+                        } catch {
+                            Alert.alert(t('common.error'), language === 'vi' ? 'Không thể mở Camera.' : 'Cannot open Camera.');
+                        }
                     },
                 },
                 {
-                    text: 'Chọn từ Thư viện ảnh',
-                    onPress: () => {
-                        const newImgMsg: MessageItem = {
-                            id: Date.now(),
-                            sender: userRole === 'worker' ? 'worker' : 'requester',
-                            imageUrl: 'https://images.unsplash.com/photo-1504384308090-c894fdcc538d?w=600&auto=format&fit=crop&q=80',
-                            time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }),
-                        };
-                        setMessages((prev) => [...prev, newImgMsg]);
+                    text: language === 'vi' ? 'Chọn từ Thư viện ảnh' : 'Photo Library',
+                    onPress: async () => {
+                        try {
+                            const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                            if (status !== 'granted') return;
+                            const result = await ImagePicker.launchImageLibraryAsync({
+                                mediaTypes: ['images'],
+                                quality: 0.65,
+                                base64: true,
+                            });
+                            if (!result.canceled && result.assets?.[0]) {
+                                await uploadAndSendAsset(result.assets[0]);
+                            }
+                        } catch {
+                            Alert.alert(t('common.error'), language === 'vi' ? 'Không thể mở Thư viện ảnh.' : 'Cannot open Photo Library.');
+                        }
                     },
                 },
-                { text: 'Hủy', style: 'cancel' },
+                { text: t('common.cancel'), style: 'cancel' },
             ]
         );
     };
 
-    // Tùy chọn 1: Gọi qua App (Internet VoIP)
     const handleStartInAppCall = () => {
         setShowCallModal(false);
         router.push({
             pathname: '/(shared)/call',
             params: {
+                partnerId: partnerId || '',
+                jobId: jobId || '',
                 name: partner.name,
                 role: partner.role,
                 phone: partner.phone,
@@ -139,17 +335,34 @@ export default function ChatScreen() {
         });
     };
 
-    // Tùy chọn 2: Gọi qua SĐT di động thường (SIM)
     const handleStartCellularCall = () => {
         setShowCallModal(false);
+        if (!partner.phone) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Chưa có số điện thoại.' : 'Phone number unavailable.');
+            return;
+        }
         const cleanPhone = partner.phone.replace(/\s+/g, '');
         Linking.openURL(`tel:${cleanPhone}`).catch(() => {
-            Alert.alert('Lỗi', 'Không thể khởi động trình quay số điện thoại.');
+            Alert.alert(t('common.error'), language === 'vi' ? 'Không thể mở trình quay số.' : 'Cannot open dialer.');
         });
     };
 
+    const formatTime = (iso: string) => {
+        try {
+            return new Date(iso).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
+        } catch {
+            return '';
+        }
+    };
+
+    const extractMapUrl = (txt?: string) => {
+        if (!txt) return null;
+        const match = txt.match(/https:\/\/www\.google\.com\/maps\?q=[^\s]+/);
+        return match ? match[0] : null;
+    };
+
     return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: '#faf8fc' }}>
+        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                 style={{ flex: 1, justifyContent: 'space-between' }}
@@ -160,298 +373,351 @@ export default function ChatScreen() {
                         paddingHorizontal: 16,
                         paddingVertical: 12,
                         borderBottomWidth: 1,
-                        borderBottomColor: '#e2e8f0',
+                        borderBottomColor: colors.border,
                         flexDirection: 'row',
                         alignItems: 'center',
                         justifyContent: 'space-between',
-                        backgroundColor: '#ffffff',
+                        backgroundColor: colors.surface,
                     }}
                 >
-                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
                         <TouchableOpacity
-                            onPress={() => {
-                                if (router.canGoBack()) {
-                                    router.back();
-                                } else {
-                                    router.replace(userRole === 'worker' ? '/(worker)' : '/(requester)');
-                                }
+                            onPress={() => router.back()}
+                            style={{
+                                width: 40,
+                                height: 40,
+                                borderRadius: 20,
+                                backgroundColor: colors.surfaceContainer,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
                             }}
-                            style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#f1f5f9', alignItems: 'center', justifyContent: 'center' }}
-                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
-                            <ArrowLeft size={18} color="#0f172a" />
+                            <ArrowLeft size={20} color={colors.text} />
                         </TouchableOpacity>
-
-                        <View style={{ width: 40, height: 40, borderRadius: 20, backgroundColor: '#2563eb', alignItems: 'center', justifyContent: 'center' }}>
-                            <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>{partner.initials}</Text>
-                        </View>
-
-                        <View>
-                            <Text style={{ fontSize: 14, fontWeight: '800', color: '#0f172a' }}>{partner.name}</Text>
-                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                                <View style={{ width: 6, height: 6, borderRadius: 3, backgroundColor: '#10b981' }} />
-                                <Text style={{ fontSize: 11, color: '#059669', fontWeight: '700' }}>Đang trực tuyến</Text>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10, flex: 1 }}>
+                            {partner.avatarUrl ? (
+                                <Image source={{ uri: partner.avatarUrl }} style={{ width: 40, height: 40, borderRadius: 20 }} contentFit="cover" />
+                            ) : (
+                                <LinearGradient
+                                    colors={gradients.electric}
+                                    style={{ width: 40, height: 40, borderRadius: 20, alignItems: 'center', justifyContent: 'center' }}
+                                >
+                                    <Text style={{ color: '#ffffff', fontWeight: '800', fontSize: 13 }}>{partnerInitials}</Text>
+                                </LinearGradient>
+                            )}
+                            <View style={{ flex: 1 }}>
+                                <Text numberOfLines={1} style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
+                                    {partner.name}
+                                </Text>
+                                <Text numberOfLines={1} style={{ fontSize: 11, color: '#16a34a', fontWeight: '700' }}>
+                                    ● {partner.role}
+                                </Text>
                             </View>
                         </View>
                     </View>
 
-                    {/* Nút Gọi điện - Bật Modal 2 kiểu gọi */}
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={() => setShowCallModal(true)}
-                        style={{
-                            width: 38,
-                            height: 38,
-                            borderRadius: 19,
-                            backgroundColor: '#d1fae5',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                        }}
-                    >
-                        <Phone size={18} color="#059669" />
-                    </TouchableOpacity>
+                    {!!partner.phone && (
+                        <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => setShowCallModal(true)}
+                            style={{
+                                width: 40,
+                                height: 40,
+                                borderRadius: 20,
+                                backgroundColor: '#dcfce7',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Phone size={18} color="#16a34a" />
+                        </TouchableOpacity>
+                    )}
                 </View>
 
-                {/* Danh sách tin nhắn */}
-                <ScrollView contentContainerStyle={{ padding: 16 }} style={{ flex: 1 }}>
-                    {messages.map((msg) => {
-                        const isMe =
-                            (userRole === 'worker' && msg.sender === 'worker') ||
-                            (userRole !== 'worker' && msg.sender === 'requester');
-
-                        return (
-                            <View
-                                key={msg.id}
-                                style={{
-                                    flexDirection: 'row',
-                                    marginBottom: 12,
-                                    justifyContent: isMe ? 'flex-end' : 'flex-start',
-                                }}
-                            >
-                                {isMe ? (
-                                    <LinearGradient
-                                        colors={['#1d4ed8', '#2563eb']}
-                                        start={{ x: 0, y: 0 }}
-                                        end={{ x: 1, y: 1 }}
+                {/* Messages */}
+                {!jobId ? (
+                    <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', padding: 24, gap: 10 }}>
+                        <MessageSquareOff size={42} color={colors.textSecondary} />
+                        <Text style={{ fontSize: 15, fontWeight: '700', color: colors.text, textAlign: 'center' }}>
+                            {language === 'vi' ? 'Chưa có cuộc trò chuyện đang hoạt động' : 'No active chat room'}
+                        </Text>
+                    </View>
+                ) : (
+                    <ScrollView
+                        ref={scrollRef}
+                        style={{ flex: 1 }}
+                        contentContainerStyle={{ padding: 16, gap: 10, flexGrow: 1 }}
+                        showsVerticalScrollIndicator={false}
+                    >
+                        {loading ? (
+                            <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
+                        ) : messages.length === 0 ? (
+                            <View style={{ flex: 1, alignItems: 'center', justifyContent: 'center', paddingVertical: 40 }}>
+                                <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center' }}>
+                                    {language === 'vi'
+                                        ? 'Hãy gửi tin nhắn đầu tiên hoặc chọn câu trả lời nhanh bên dưới.'
+                                        : 'Send a message or tap a quick reply below.'}
+                                </Text>
+                            </View>
+                        ) : (
+                            messages.map((m) => {
+                                const isMe = m.senderId === currentUser?.id;
+                                const mapUrl = extractMapUrl(m.text);
+                                return (
+                                    <View
+                                        key={m.id}
                                         style={{
-                                            maxWidth: '78%',
-                                            paddingHorizontal: 16,
-                                            paddingVertical: 12,
-                                            borderRadius: 20,
-                                            borderBottomRightRadius: 4,
-                                            shadowColor: '#2563eb',
-                                            shadowOffset: { width: 0, height: 2 },
-                                            shadowOpacity: 0.2,
-                                            shadowRadius: 6,
+                                            alignSelf: isMe ? 'flex-end' : 'flex-start',
+                                            maxWidth: '82%',
+                                            gap: 4,
                                         }}
                                     >
-                                        {msg.text && (
-                                            <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '500', lineHeight: 18 }}>
-                                                {msg.text}
+                                        {!isMe && m.sender?.fullName && (
+                                            <Text style={{ fontSize: 10, fontWeight: '700', color: colors.textSecondary, marginLeft: 4 }}>
+                                                {m.sender.fullName}
                                             </Text>
                                         )}
-                                        {msg.imageUrl && (
-                                            <Image
-                                                source={{ uri: msg.imageUrl }}
-                                                style={{ width: 220, height: 160, borderRadius: 14, marginTop: 4 }}
-                                                contentFit="cover"
-                                            />
-                                        )}
-                                        <View style={{ flexDirection: 'row', justifyContent: 'flex-end', alignItems: 'center', marginTop: 4, gap: 4 }}>
-                                            <Text style={{ color: 'rgba(255,255,255,0.7)', fontSize: 10 }}>{msg.time}</Text>
-                                            <CheckCheck size={12} color="#ffffff" />
+                                        <View
+                                            style={[
+                                                {
+                                                    paddingHorizontal: m.imageUrl ? 6 : 14,
+                                                    paddingVertical: m.imageUrl ? 6 : 10,
+                                                    borderRadius: 18,
+                                                    backgroundColor: isMe ? colors.primary : colors.surface,
+                                                    borderWidth: isMe ? 0 : 1,
+                                                    borderColor: colors.border,
+                                                    gap: 6,
+                                                },
+                                                !isMe && shadows.card,
+                                            ]}
+                                        >
+                                            {m.imageUrl ? (
+                                                <TouchableOpacity activeOpacity={0.9} onPress={() => setZoomImageUrl(m.imageUrl!)}>
+                                                    <Image
+                                                        source={{ uri: m.imageUrl }}
+                                                        style={{ width: 200, height: 150, borderRadius: 12 }}
+                                                        contentFit="cover"
+                                                    />
+                                                </TouchableOpacity>
+                                            ) : (
+                                                <>
+                                                    <Text style={{ fontSize: 14, color: isMe ? '#ffffff' : colors.text, lineHeight: 20 }}>
+                                                        {mapUrl
+                                                            ? (language === 'vi' ? '📍 Đã chia sẻ vị trí hiện tại' : '📍 Shared current location')
+                                                            : m.text}
+                                                    </Text>
+                                                    {!!mapUrl && (
+                                                        <TouchableOpacity
+                                                            activeOpacity={0.85}
+                                                            onPress={() => Linking.openURL(mapUrl)}
+                                                            style={{
+                                                                flexDirection: 'row',
+                                                                alignItems: 'center',
+                                                                gap: 5,
+                                                                paddingHorizontal: 10,
+                                                                paddingVertical: 6,
+                                                                borderRadius: 10,
+                                                                backgroundColor: isMe ? 'rgba(255,255,255,0.2)' : colors.primary + '15',
+                                                            }}
+                                                        >
+                                                            <ExternalLink size={12} color={isMe ? '#ffffff' : colors.primary} />
+                                                            <Text style={{ fontSize: 12, fontWeight: '700', color: isMe ? '#ffffff' : colors.primary }}>
+                                                                {language === 'vi' ? 'Mở trên Google Maps' : 'Open in Google Maps'}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    )}
+                                                </>
+                                            )}
                                         </View>
-                                    </LinearGradient>
-                                ) : (
-                                    <View
-                                        style={[
-                                            {
-                                                maxWidth: '78%',
-                                                paddingHorizontal: 16,
-                                                paddingVertical: 12,
-                                                borderRadius: 20,
-                                                borderBottomLeftRadius: 4,
-                                                backgroundColor: '#ffffff',
-                                                borderWidth: 1,
-                                                borderColor: '#e2e8f0',
-                                            },
-                                            THEME.shadows.card,
-                                        ]}
-                                    >
-                                        {msg.text && (
-                                            <Text style={{ color: '#0f172a', fontSize: 13, fontWeight: '500', lineHeight: 18 }}>
-                                                {msg.text}
-                                            </Text>
-                                        )}
-                                        {msg.imageUrl && (
-                                            <Image
-                                                source={{ uri: msg.imageUrl }}
-                                                style={{ width: 220, height: 160, borderRadius: 14, marginTop: 4 }}
-                                                contentFit="cover"
-                                            />
-                                        )}
-                                        <Text style={{ color: '#94a3b8', fontSize: 10, marginTop: 4 }}>{msg.time}</Text>
+                                        <View
+                                            style={{
+                                                flexDirection: 'row',
+                                                alignItems: 'center',
+                                                justifyContent: isMe ? 'flex-end' : 'flex-start',
+                                                gap: 4,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 10, color: colors.textSecondary }}>{formatTime(m.createdAt)}</Text>
+                                            {isMe && <CheckCheck size={12} color={colors.primary} />}
+                                        </View>
                                     </View>
+                                );
+                            })
+                        )}
+                    </ScrollView>
+                )}
+
+                {/* Quick Replies + Input Bar */}
+                {!!jobId && (
+                    <View style={{ backgroundColor: colors.surface, borderTopWidth: 1, borderTopColor: colors.border }}>
+                        <ScrollView
+                            horizontal
+                            showsHorizontalScrollIndicator={false}
+                            contentContainerStyle={{ paddingHorizontal: 12, paddingTop: 8, paddingBottom: 4, gap: 8 }}
+                        >
+                            {quickReplies.map((phrase, idx) => (
+                                <TouchableOpacity
+                                    key={idx}
+                                    activeOpacity={0.8}
+                                    onPress={() => sendTextMessage(phrase)}
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 6,
+                                        borderRadius: 9999,
+                                        backgroundColor: colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.text }}>{phrase}</Text>
+                                </TouchableOpacity>
+                            ))}
+                        </ScrollView>
+
+                        <View
+                            style={{
+                                paddingHorizontal: 12,
+                                paddingVertical: 8,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                gap: 8,
+                            }}
+                        >
+                            <TouchableOpacity
+                                onPress={handlePickAndSendImage}
+                                disabled={uploadingImage}
+                                style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 19,
+                                    backgroundColor: colors.surfaceContainer,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                {uploadingImage ? (
+                                    <ActivityIndicator size="small" color={colors.primary} />
+                                ) : (
+                                    <Paperclip size={17} color={colors.textSecondary} />
                                 )}
-                            </View>
-                        );
-                    })}
-                </ScrollView>
-
-                {/* Input Bar với gửi Text & Gửi Ảnh */}
-                <View
-                    style={{
-                        paddingHorizontal: 12,
-                        paddingVertical: 10,
-                        borderTopWidth: 1,
-                        borderTopColor: '#e2e8f0',
-                        backgroundColor: '#ffffff',
-                        flexDirection: 'row',
-                        alignItems: 'center',
-                        gap: 8,
-                    }}
-                >
-                    <TouchableOpacity
-                        activeOpacity={0.7}
-                        onPress={handlePickAndSendImage}
-                        style={{ padding: 6 }}
-                    >
-                        <Camera size={22} color="#2563eb" />
-                    </TouchableOpacity>
-
-                    <TextInput
-                        value={inputMsg}
-                        onChangeText={setInputMsg}
-                        placeholder="Nhắn tin cho đối tác..."
-                        placeholderTextColor="#94a3b8"
-                        style={{
-                            flex: 1,
-                            paddingHorizontal: 16,
-                            paddingVertical: 10,
-                            backgroundColor: '#f8fafc',
-                            borderRadius: 9999,
-                            borderWidth: 1,
-                            borderColor: '#cbd5e1',
-                            fontSize: 13,
-                            color: '#0f172a',
-                        }}
-                    />
-
-                    <TouchableOpacity
-                        activeOpacity={0.8}
-                        onPress={handleSendText}
-                        style={{
-                            width: 40,
-                            height: 40,
-                            borderRadius: 20,
-                            backgroundColor: '#2563eb',
-                            alignItems: 'center',
-                            justifyContent: 'center',
-                        }}
-                    >
-                        <Send size={16} color="#ffffff" />
-                    </TouchableOpacity>
-                </View>
-            </KeyboardAvoidingView>
-
-            {/* Modal Lựa chọn 2 Hình thức Gọi điện */}
-            <Modal
-                visible={showCallModal}
-                transparent={true}
-                animationType="fade"
-                onRequestClose={() => setShowCallModal(false)}
-            >
-                <View style={{ flex: 1, backgroundColor: 'rgba(15, 23, 42, 0.6)', justifyContent: 'flex-end', padding: 16 }}>
-                    <View
-                        style={{
-                            backgroundColor: '#ffffff',
-                            borderRadius: 28,
-                            padding: 24,
-                            gap: 16,
-                            shadowColor: '#000',
-                            shadowOffset: { width: 0, height: 8 },
-                            shadowOpacity: 0.25,
-                            shadowRadius: 20,
-                        }}
-                    >
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <Text style={{ fontSize: 18, fontWeight: '800', color: '#0f172a' }}>
-                                Liên hệ với {partner.name}
-                            </Text>
-                            <TouchableOpacity onPress={() => setShowCallModal(false)}>
-                                <X size={20} color="#64748b" />
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={handleShareLocation}
+                                disabled={sendingLocation}
+                                style={{
+                                    width: 38,
+                                    height: 38,
+                                    borderRadius: 19,
+                                    backgroundColor: colors.surfaceContainer,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                {sendingLocation ? (
+                                    <ActivityIndicator size="small" color={colors.primary} />
+                                ) : (
+                                    <MapPin size={17} color={colors.primary} />
+                                )}
+                            </TouchableOpacity>
+                            <TextInput
+                                value={inputMsg}
+                                onChangeText={setInputMsg}
+                                placeholder={language === 'vi' ? 'Nhập tin nhắn...' : 'Type a message...'}
+                                placeholderTextColor={colors.placeholder}
+                                style={{
+                                    flex: 1,
+                                    backgroundColor: colors.surfaceContainer,
+                                    borderRadius: 20,
+                                    paddingHorizontal: 14,
+                                    paddingVertical: 9,
+                                    fontSize: 14,
+                                    color: colors.text,
+                                }}
+                                onSubmitEditing={handleSendText}
+                                returnKeyType="send"
+                            />
+                            <TouchableOpacity
+                                onPress={handleSendText}
+                                style={{
+                                    width: 40,
+                                    height: 40,
+                                    borderRadius: 20,
+                                    backgroundColor: colors.primary,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                <Send size={17} color="#ffffff" />
                             </TouchableOpacity>
                         </View>
-
-                        <Text style={{ fontSize: 13, color: '#64748b' }}>
-                            Chọn phương thức gọi phù hợp với điều kiện mạng của bạn:
-                        </Text>
-
-                        {/* Kiểu 1: Gọi Internet qua App */}
-                        <TouchableOpacity
-                            activeOpacity={0.9}
-                            onPress={handleStartInAppCall}
-                            style={{
-                                padding: 16,
-                                borderRadius: 20,
-                                backgroundColor: '#eff6ff',
-                                borderWidth: 1.5,
-                                borderColor: '#93c5fd',
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 14,
-                            }}
-                        >
-                            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#2563eb', alignItems: 'center', justifyContent: 'center' }}>
-                                <Globe size={22} color="#ffffff" />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 14, fontWeight: '700', color: '#1e40af' }}>
-                                    Gọi trực tiếp qua Ứng dụng (Internet)
-                                </Text>
-                                <Text style={{ fontSize: 11, color: '#1d4ed8', marginTop: 2 }}>
-                                    Miễn phí, chất lượng âm thanh HD (Khuyên dùng khi có Wi-Fi/4G)
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
-
-                        {/* Kiểu 2: Gọi qua SIM điện thoại */}
-                        <TouchableOpacity
-                            activeOpacity={0.9}
-                            onPress={handleStartCellularCall}
-                            style={{
-                                padding: 16,
-                                borderRadius: 20,
-                                backgroundColor: '#ecfdf5',
-                                borderWidth: 1.5,
-                                borderColor: '#6ee7b7',
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 14,
-                            }}
-                        >
-                            <View style={{ width: 44, height: 44, borderRadius: 22, backgroundColor: '#059669', alignItems: 'center', justifyContent: 'center' }}>
-                                <PhoneCall size={22} color="#ffffff" />
-                            </View>
-                            <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 14, fontWeight: '700', color: '#065f46' }}>
-                                    Gọi qua số điện thoại thường (SIM)
-                                </Text>
-                                <Text style={{ fontSize: 11, color: '#047857', marginTop: 2 }}>
-                                    Quay số {partner.phone} trực tiếp (Dành cho lúc mạng yếu/mất sóng)
-                                </Text>
-                            </View>
-                        </TouchableOpacity>
-
-                        <TouchableOpacity
-                            onPress={() => setShowCallModal(false)}
-                            style={{ paddingVertical: 12, alignItems: 'center' }}
-                        >
-                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#64748b' }}>Hủy bỏ</Text>
-                        </TouchableOpacity>
                     </View>
-                </View>
-            </Modal>
+                )}
+
+                {/* Zoom Image Modal */}
+                <Modal visible={!!zoomImageUrl} transparent animationType="fade" onRequestClose={() => setZoomImageUrl(null)}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', padding: 20 }}>
+                        <TouchableOpacity
+                            onPress={() => setZoomImageUrl(null)}
+                            style={{ alignSelf: 'flex-end', marginBottom: 12, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                            <X size={20} color="#ffffff" />
+                        </TouchableOpacity>
+                        {!!zoomImageUrl && (
+                            <Image source={{ uri: zoomImageUrl }} style={{ width: '100%', height: 380, borderRadius: 16 }} contentFit="contain" />
+                        )}
+                    </View>
+                </Modal>
+
+                {/* Call Modal */}
+                <Modal visible={showCallModal} transparent animationType="fade">
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.55)', justifyContent: 'center', padding: 24 }}>
+                        <View style={{ backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 12 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Chọn hình thức gọi' : 'Choose Call Method'}
+                                </Text>
+                                <TouchableOpacity onPress={() => setShowCallModal(false)}>
+                                    <X size={20} color={colors.textSecondary} />
+                                </TouchableOpacity>
+                            </View>
+                            <TouchableOpacity
+                                onPress={handleStartInAppCall}
+                                style={{
+                                    padding: 14,
+                                    borderRadius: 14,
+                                    backgroundColor: colors.primary + '15',
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                }}
+                            >
+                                <Globe size={18} color={colors.primary} />
+                                <Text style={{ fontSize: 14, fontWeight: '700', color: colors.primary }}>
+                                    {t('chat.appCall')}
+                                </Text>
+                            </TouchableOpacity>
+                            <TouchableOpacity
+                                onPress={handleStartCellularCall}
+                                style={{
+                                    padding: 14,
+                                    borderRadius: 14,
+                                    backgroundColor: '#dcfce7',
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 10,
+                                }}
+                            >
+                                <PhoneCall size={18} color="#16a34a" />
+                                <Text style={{ fontSize: 14, fontWeight: '700', color: '#16a34a' }}>
+                                    {t('chat.phoneCall')} ({partner.phone})
+                                </Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </Modal>
+            </KeyboardAvoidingView>
         </SafeAreaView>
     );
 }

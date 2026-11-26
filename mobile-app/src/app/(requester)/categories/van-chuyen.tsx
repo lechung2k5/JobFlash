@@ -44,10 +44,13 @@ import {
     Tag,
     Check,
     AlertCircle,
+    User,
+    Phone,
 } from 'lucide-react-native';
 import { GoongService, GoongPlacePrediction, GOONG_MAPTILES_KEY } from '../../../services/goongService';
 import { useAppTheme } from '../../../constants/theme';
 import { useI18n } from '../../../i18n';
+import { useAuthStore } from '../../../store/useAuthStore';
 import ServicePaymentMethodCard, { SelectedPaymentMethod } from '../../../components/ServicePaymentMethodCard';
 import GlassBottomBar from '../../../components/GlassBottomBar';
 
@@ -188,6 +191,18 @@ export default function VanChuyenJobScreen() {
     const [dropoffPredictions, setDropoffPredictions] = useState<GoongPlacePrediction[]>([]);
     const [isSearchingDropoff, setIsSearchingDropoff] = useState(false);
     const [isLocatingDropoff, setIsLocatingDropoff] = useState(false);
+
+    // Thông tin người nhận hàng tại Điểm B (Bắt buộc)
+    const currentUser = useAuthStore((state) => state.user);
+    const [recipientName, setRecipientName] = useState('');
+    const [recipientPhone, setRecipientPhone] = useState('');
+
+    const handleFillSelfAsRecipient = () => {
+        const name = currentUser?.fullName && currentUser.fullName !== 'Người dùng mới' ? currentUser.fullName : '';
+        const phone = currentUser?.phone || '';
+        if (name) setRecipientName(name);
+        if (phone) setRecipientPhone(phone);
+    };
 
     // Lộ trình & Khoảng cách km
     const [distanceKm, setDistanceKm] = useState<number>(0);
@@ -943,6 +958,15 @@ export default function VanChuyenJobScreen() {
             Alert.alert('Chưa có khoảng cách', 'Vui lòng chọn hoặc nhấp vào gợi ý địa chỉ để xác định khoảng cách quãng đường.');
             return;
         }
+        if (recipientName.trim().length < 2) {
+            Alert.alert('Thiếu tên người nhận', 'Vui lòng nhập họ tên người nhận hàng tại Điểm B.');
+            return;
+        }
+        const cleanRecipientPhone = recipientPhone.trim().replace(/\s+/g, '');
+        if (cleanRecipientPhone.length < 9) {
+            Alert.alert('Thiếu SĐT người nhận', 'Vui lòng nhập số điện thoại liên hệ của người nhận hàng (tối thiểu 9 số).');
+            return;
+        }
 
         const vehicleDisplayLabel =
             currentVehicle.id === 'van'
@@ -952,6 +976,7 @@ export default function VanChuyenJobScreen() {
         const summaryLines = [
             `Điểm đi (A): ${pickupAddress}`,
             `Điểm đến (B): ${dropoffAddress}`,
+            `Người nhận (B): ${recipientName.trim()} - ${cleanRecipientPhone}`,
             `Khoảng cách: ${distanceKm} km (~${durationMin} phút di chuyển)`,
             `Phương tiện: ${vehicleDisplayLabel} (${vehiclePrice.toLocaleString('vi-VN')} đ)`,
             `Phụ bốc xếp: ${helpersCount === 0 ? 'Tự khiêng (0 đ)' : `${helpersCount} người (${helperTotalFee.toLocaleString('vi-VN')} đ)`}`,
@@ -959,6 +984,13 @@ export default function VanChuyenJobScreen() {
             `Phương thức thanh toán: ${selectedPaymentMethod?.title || 'Tiền mặt'}`,
             transportNote.trim() ? `Ghi chú: ${transportNote.trim()}` : null,
         ].filter(Boolean).join('\n• ');
+
+        const fullJobNote = [
+            `Giao tới: ${dropoffAddress}`,
+            `Người nhận: ${recipientName.trim()} (${cleanRecipientPhone})`,
+            `Xe: ${vehicleDisplayLabel}`,
+            transportNote.trim() ? `Ghi chú: ${transportNote.trim()}` : '',
+        ].filter(Boolean).join(' | ');
 
         Alert.alert(
             'Xác nhận đăng việc Vận chuyển',
@@ -985,7 +1017,7 @@ export default function VanChuyenJobScreen() {
                                 totalPrice: String(grandTotal),
                                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                                jobNote: transportNote || '',
+                                jobNote: fullJobNote,
                             },
                         });
                     },
@@ -1324,6 +1356,60 @@ export default function VanChuyenJobScreen() {
                                         Chọn trên bản đồ
                                     </Text>
                                 </TouchableOpacity>
+                            </View>
+                        </View>
+
+                        {/* 1.3 THÔNG TIN NGƯỜI NHẬN HÀNG (BẮT BUỘC) */}
+                        <View
+                            style={{
+                                marginTop: 14,
+                                paddingTop: 14,
+                                borderTopWidth: 1,
+                                borderColor: isDark ? colors.border : '#e2e8f0',
+                                gap: 10,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                    Thông tin người nhận hàng *
+                                </Text>
+                                <TouchableOpacity
+                                    activeOpacity={0.8}
+                                    onPress={handleFillSelfAsRecipient}
+                                    style={{
+                                        paddingHorizontal: 10,
+                                        paddingVertical: 4,
+                                        borderRadius: 10,
+                                        backgroundColor: colors.primary + '15',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.primary }}>
+                                        Tôi là người nhận
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: recipientName.trim().length >= 2 ? '#10b981' : (isDark ? colors.border : '#e2e8f0') }}>
+                                <User size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
+                                <TextInput
+                                    value={recipientName}
+                                    onChangeText={setRecipientName}
+                                    placeholder="Họ tên người nhận hàng (VD: Trần Thị Bình)"
+                                    placeholderTextColor={colors.placeholder}
+                                    style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.text }}
+                                />
+                            </View>
+
+                            <View style={{ flexDirection: 'row', alignItems: 'center', paddingHorizontal: 12, paddingVertical: 10, borderRadius: 12, backgroundColor: colors.surfaceContainerLow, borderWidth: 1, borderColor: recipientPhone.trim().replace(/\s+/g, '').length >= 9 ? '#10b981' : (isDark ? colors.border : '#e2e8f0') }}>
+                                <Phone size={16} color={colors.textSecondary} style={{ marginRight: 8 }} />
+                                <TextInput
+                                    value={recipientPhone}
+                                    onChangeText={setRecipientPhone}
+                                    keyboardType="phone-pad"
+                                    placeholder="Số điện thoại người nhận (VD: 0987 654 321)"
+                                    placeholderTextColor={colors.placeholder}
+                                    style={{ flex: 1, fontSize: 13, fontWeight: '600', color: colors.text }}
+                                />
                             </View>
                         </View>
 

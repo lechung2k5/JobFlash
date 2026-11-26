@@ -42,7 +42,8 @@ if (!process.env.EXPO_PUBLIC_GOONG_MAPTILES_KEY && process.env.GOONG_MAPTILES_KE
 
 const config = getDefaultConfig(projectRoot);
 
-// Quan sát thư mục gốc để nạp lại khi file .env thay đổi
-config.watchFolders = [workspaceRoot];
+// Giới hạn worker để tránh lỗi EMFILE (too many open files) trên Windows
+// Không watch toàn bộ workspaceRoot vì sẽ theo dõi cả backend-api/node_modules gây quá tải file handle
+config.maxWorkers = 2;
 
 module.exports = withNativeWind(config, { input: "./src/global.css" });

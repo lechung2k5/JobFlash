@@ -1,5 +1,3 @@
-version: '3.8'
-
 services:
   # 1. Cơ sở dữ liệu PostGIS (Spatial Database cho quét định vị & tọa độ)
   db:

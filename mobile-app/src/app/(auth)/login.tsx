@@ -122,17 +122,36 @@ export default function LoginScreen() {
                 res.user?.address;
 
             const targetRole = userRole || res.user.activeRole || 'requester';
-            const hasWorkerCCCD = Boolean(
-                res.user?.workerProfile?.idCardFrontUrl && res.user?.workerProfile?.idCardBackUrl
-            );
+            const wp = res.user?.workerProfile;
+            const hasWorkerCCCD = Platform.OS === 'web' || Boolean(wp?.idCardFrontUrl && wp?.idCardBackUrl);
+            const hasPreferredCategories =
+                Array.isArray(wp?.preferredCategories) && wp.preferredCategories.length > 0;
+            const needsTransportDocs = wp?.preferredCategories?.includes('van-chuyen');
+            const hasTransportDocs =
+                Platform.OS === 'web' ||
+                !needsTransportDocs ||
+                Boolean(
+                    wp?.driverLicenseType &&
+                        wp?.driverLicenseNumber &&
+                        wp?.driverLicenseFrontUrl &&
+                        wp?.driverLicenseBackUrl &&
+                        wp?.vehiclePlateNumber &&
+                        wp?.vehicleRegFrontUrl &&
+                        wp?.vehicleRegBackUrl
+                );
+            const needsSpecialistDocs = wp?.preferredCategories?.includes('chuyen-mon');
+            const hasSpecialistDocs =
+                Platform.OS === 'web' ||
+                !needsSpecialistDocs ||
+                Boolean(Array.isArray(wp?.skills) && wp.skills.length > 0 && wp?.specialistBio && wp?.specialistCertUrl);
 
             if (!isBasicProfileComplete) {
                 router.replace('/(auth)/profile-setup');
                 return;
             }
 
-            // BẮT BUỘC: Nếu tài khoản chưa cập nhật CCCD khi qua bên Thợ thì phải cập nhật mới cho vào app
-            if (targetRole === 'worker' && !hasWorkerCCCD) {
+            // BẮT BUỘC: Nếu tài khoản chưa đủ CCCD, ngành nghề ưu tiên, giấy tờ xe hoặc chứng chỉ chuyên môn thì phải hoàn tất
+            if (targetRole === 'worker' && (!hasWorkerCCCD || !hasPreferredCategories || !hasTransportDocs || !hasSpecialistDocs)) {
                 router.replace('/(auth)/profile-setup');
                 return;
             }

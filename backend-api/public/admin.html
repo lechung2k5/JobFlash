@@ -1,0 +1,126 @@
+<!DOCTYPE html>
+<html lang="vi">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>JobFlash Admin Dashboard</title>
+  <style>
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
+    .wrap { max-width: 1120px; margin: 0 auto; }
+    h1 { font-size: 24px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
+    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; }
+    .stat-val { font-size: 24px; font-weight: 800; color: #38bdf8; margin-top: 6px; }
+    .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
+    .tab { padding: 10px 16px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; cursor: pointer; font-weight: 700; }
+    .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
+    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
+    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 13px; }
+    .btn { padding: 6px 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 700; font-size: 12px; }
+    .btn-ok { background: #16a34a; color: #fff; }
+    .btn-no { background: #dc2626; color: #fff; }
+    .btn-blue { background: #2563eb; color: #fff; }
+    img.thumb { width: 56px; height: 38px; object-fit: cover; border-radius: 6px; margin-right: 4px; border: 1px solid #475569; }
+    input, select { background: #0f172a; color: #fff; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+  </style>
+</head>
+<body>
+  <div class="wrap">
+    <h1>⚡ JobFlash Admin Dashboard</h1>
+    <div class="grid" id="stats"></div>
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('kyc', this)">Duyệt eKYC Thợ</button>
+      <button class="tab" onclick="showTab('tickets', this)">Hỗ trợ & Khiếu nại</button>
+      <button class="tab" onclick="showTab('vouchers', this)">Mã giảm giá (Voucher)</button>
+    </div>
+    <div class="card" id="panel">Đang tải...</div>
+  </div>
+  <script>
+    const API = '/api/v1/admin';
+    let currentTab = 'kyc';
+    async function loadStats() {
+      const s = await fetch(API + '/stats').then(r => r.json());
+      document.getElementById('stats').innerHTML = `
+        <div class="card"><div>Người dùng</div><div class="stat-val">${s.totalUsers}</div></div>
+        <div class="card"><div>Đơn đang chạy</div><div class="stat-val">${s.activeJobs}</div></div>
+        <div class="card"><div>Đơn hoàn thành</div><div class="stat-val">${s.completedJobs}</div></div>
+        <div class="card"><div>Chờ duyệt eKYC</div><div class="stat-val">${s.pendingKyc}</div></div>
+        <div class="card"><div>Ticket mở</div><div class="stat-val">${s.openTickets}</div></div>
+        <div class="card"><div>Tổng hoa hồng</div><div class="stat-val">${Number(s.totalCommissions).toLocaleString('vi-VN')}đ</div></div>
+      `;
+    }
+    function showTab(tab, el) {
+      currentTab = tab;
+      document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
+      if (el) el.classList.add('active');
+      loadTab();
+    }
+    async function loadTab() {
+      const p = document.getElementById('panel');
+      if (currentTab === 'kyc') {
+        const list = await fetch(API + '/kyc').then(r => r.json());
+        p.innerHTML = `<h3>Hồ sơ eKYC Thợ</h3><table><tr><th>Thợ</th><th>CCCD / Giấy tờ</th><th>Trạng thái</th><th>Thao tác</th></tr>` +
+          list.map(w => `<tr>
+            <td><b>${w.user?.fullName || ''}</b><br/>${w.user?.phone || ''}</td>
+            <td>${w.idCardFrontUrl ? `<a href="${w.idCardFrontUrl}" target="_blank"><img class="thumb" src="${w.idCardFrontUrl}"/></a>` : ''}
+                ${w.idCardBackUrl ? `<a href="${w.idCardBackUrl}" target="_blank"><img class="thumb" src="${w.idCardBackUrl}"/></a>` : ''}</td>
+            <td>${w.user?.status || 'ACTIVE'}</td>
+            <td>
+              <button class="btn btn-ok" onclick="reviewKyc('${w.userId}','VERIFIED')">Duyệt</button>
+              <button class="btn btn-no" onclick="reviewKyc('${w.userId}','REJECTED')">Từ chối</button>
+            </td>
+          </tr>`).join('') + `</table>`;
+      } else if (currentTab === 'tickets') {
+        const list = await fetch(API + '/tickets').then(r => r.json());
+        p.innerHTML = `<h3>Yêu cầu Hỗ trợ</h3><table><tr><th>Người gửi</th><th>Nội dung</th><th>Trạng thái</th><th>Xử lý</th></tr>` +
+          list.map(t => `<tr>
+            <td><b>${t.user?.fullName || ''}</b><br/>${t.user?.phone || ''}</td>
+            <td><b>${t.subject}</b><br/>${t.message}</td>
+            <td>${t.status}</td>
+            <td><button class="btn btn-ok" onclick="resolveTicket('${t.id}')">Đã xử lý</button></td>
+          </tr>`).join('') + `</table>`;
+      } else {
+        const list = await fetch(API + '/vouchers').then(r => r.json());
+        p.innerHTML = `<h3>Quản lý Voucher</h3>
+          <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:12px;">
+            <input id="vcCode" placeholder="Mã (VD: FLASH20)" />
+            <input id="vcTitle" placeholder="Tên ưu đãi" />
+            <input id="vcVal" type="number" placeholder="Giá trị giảm (đ)" />
+            <button class="btn btn-blue" onclick="createVoucher()">+ Tạo mã</button>
+          </div>
+          <table><tr><th>Mã</th><th>Tên</th><th>Giảm</th><th>Lượt dùng</th><th>Trạng thái</th><th></th></tr>` +
+          list.map(v => `<tr>
+            <td><b>${v.code}</b></td><td>${v.title}</td><td>${v.discountValue.toLocaleString('vi-VN')}đ</td>
+            <td>${v.usedCount}/${v.maxUses}</td><td>${v.isActive ? 'Đang bật' : 'Đã tắt'}</td>
+            <td><button class="btn btn-blue" onclick="toggleVoucher('${v.id}')">Bật/Tắt</button></td>
+          </tr>`).join('') + `</table>`;
+      }
+    }
+    async function reviewKyc(userId, status) {
+      await fetch(API + '/kyc/' + userId, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status }) });
+      loadStats(); loadTab();
+    }
+    async function resolveTicket(id) {
+      await fetch(API + '/tickets/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status: 'RESOLVED' }) });
+      loadStats(); loadTab();
+    }
+    async function createVoucher() {
+      await fetch(API + '/vouchers', {
+        method: 'POST',
+        headers: {'Content-Type':'application/json'},
+        body: JSON.stringify({
+          code: document.getElementById('vcCode').value,
+          title: document.getElementById('vcTitle').value,
+          discountValue: Number(document.getElementById('vcVal').value || 20000),
+        })
+      });
+      loadTab();
+    }
+    async function toggleVoucher(id) {
+      await fetch(API + '/vouchers/' + id + '/toggle', { method: 'PATCH' });
+      loadTab();
+    }
+    loadStats(); loadTab();
+  </script>
+</body>
+</html>

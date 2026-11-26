@@ -1,21 +1,49 @@
-import React from 'react';
+import React, { useEffect, useRef } from 'react';
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, usePathname } from 'expo-router';
 import { Compass, FileText, Radar, User, Wallet } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
+import { useJobTrackingStore } from '../store/useJobTrackingStore';
 import { useAppTheme } from '../constants/theme';
 import { useI18n } from '../i18n';
+import { SocketClient } from '../services/socketClient';
 
 export default function GlassBottomBar() {
     const router = useRouter();
     const pathname = usePathname();
     const insets = useSafeAreaInsets();
     const userRole = useAuthStore((state) => state.userRole);
+    const currentUserId = useAuthStore((state) => state.user?.id);
+    const activeJob = useJobTrackingStore((state) => state.activeJob);
+    const activeWorkerAssignment = useJobTrackingStore((state) => state.activeWorkerAssignment);
+    const unreadChatCount = useJobTrackingStore((state) => state.unreadChatCount);
+    const lastMsgIdRef = useRef<string | null>(null);
     const { colors, shadows, isDark } = useAppTheme();
     const { language } = useI18n();
 
+    useEffect(() => {
+        if (!currentUserId) return;
+        SocketClient.emit('user:join', { userId: currentUserId });
+        const activeId = userRole === 'worker' ? activeWorkerAssignment?.jobId : activeJob?.id;
+        if (activeId) {
+            SocketClient.emit('job:join_room', { jobId: activeId });
+        }
+
+        const offMsg = SocketClient.on('chat:new_message', (msg: any) => {
+            if (!msg?.id || msg.id === lastMsgIdRef.current) return;
+            if (activeId && msg.jobId && msg.jobId !== activeId) return;
+            lastMsgIdRef.current = msg.id;
+            if (msg.senderId && msg.senderId !== currentUserId && !pathname.includes('chat')) {
+                useJobTrackingStore.getState().incrementUnreadChat();
+            }
+        });
+        return () => offMsg();
+    }, [currentUserId, userRole, activeJob?.id, activeWorkerAssignment?.jobId, pathname]);
+
     const isRequester = userRole === 'requester';
+    const hasActiveOrder = Boolean(isRequester && activeJob && activeJob.status === 'in_progress');
+    const hasActiveWorkerJob = Boolean(!isRequester && activeWorkerAssignment);
 
     // Xác định tab nào đang hoạt động dựa trên đường dẫn hiện tại
     const isHomeActive =
@@ -53,6 +81,13 @@ export default function GlassBottomBar() {
             icon: isRequester ? FileText : Wallet,
             route: isRequester ? '/(requester)/tracking' : '/(worker)/wallet',
             active: isActivityActive,
+            badgeCount: isRequester
+                ? unreadChatCount > 0
+                    ? unreadChatCount
+                    : hasActiveOrder
+                    ? 1
+                    : 0
+                : 0,
         },
         {
             key: 'pulse',
@@ -60,8 +95,19 @@ export default function GlassBottomBar() {
                 ? (language === 'vi' ? 'Tìm thợ' : 'Find Workers')
                 : (language === 'vi' ? 'Nhận việc' : 'Gigs'),
             icon: Radar,
-            route: isRequester ? '/(requester)/radar' : '/(worker)',
+            route: isRequester
+                ? '/(requester)/radar'
+                : hasActiveWorkerJob
+                ? '/(worker)/onduty'
+                : '/(worker)',
             active: isPulseActive,
+            badgeCount: !isRequester
+                ? unreadChatCount > 0
+                    ? unreadChatCount
+                    : hasActiveWorkerJob
+                    ? 1
+                    : 0
+                : 0,
         },
         {
             key: 'profile',
@@ -112,12 +158,36 @@ export default function GlassBottomBar() {
                             },
                         ]}
                     >
-                        {/* Biểu tượng Icon */}
-                        <IconComponent
-                            size={20}
-                            color={isActive ? activeColor : inactiveColor}
-                            strokeWidth={isActive ? 2.5 : 1.8}
-                        />
+                        {/* Biểu tượng Icon + Badge thông báo nếu có đơn đang chạy */}
+                        <View style={{ position: 'relative' }}>
+                            <IconComponent
+                                size={20}
+                                color={isActive ? activeColor : inactiveColor}
+                                strokeWidth={isActive ? 2.5 : 1.8}
+                            />
+                            {(tab as any).badgeCount > 0 && (
+                                <View
+                                    style={{
+                                        position: 'absolute',
+                                        top: -5,
+                                        right: -9,
+                                        minWidth: 16,
+                                        height: 16,
+                                        borderRadius: 8,
+                                        backgroundColor: '#ef4444',
+                                        borderWidth: 1.5,
+                                        borderColor: isDark ? '#0f172a' : '#ffffff',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        paddingHorizontal: 3,
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 9, fontWeight: '900', color: '#ffffff' }}>
+                                        {(tab as any).badgeCount}
+                                    </Text>
+                                </View>
+                            )}
+                        </View>
 
                         {/* Văn bản nhãn Text */}
                         <Text

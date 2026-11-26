@@ -1,10 +1,11 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Animated, Linking, Platform } from 'react-native';
+import { View, Text, TouchableOpacity, Animated, Linking, Alert } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import {
     ArrowLeft,
+    Phone,
     PhoneOff,
     Mic,
     MicOff,
@@ -14,17 +15,32 @@ import {
     PhoneForwarded,
     ShieldCheck
 } from 'lucide-react-native';
-import { THEME } from '../../constants/theme';
+import { useAuthStore } from '../../store/useAuthStore';
+import { SocketClient } from '../../services/socketClient';
 
 export default function InAppCallScreen() {
     const router = useRouter();
-    const params = useLocalSearchParams();
+    const params = useLocalSearchParams<{
+        mode?: string;
+        partnerId?: string;
+        jobId?: string;
+        name?: string;
+        role?: string;
+        phone?: string;
+    }>();
+    const currentUser = useAuthStore((state) => state.user);
+    const userRole = useAuthStore((state) => state.userRole);
 
-    const partnerName = (params.name as string) || 'Lê Chung';
-    const partnerRole = (params.role as string) || 'Đối Tác Thợ';
-    const partnerPhone = (params.phone as string) || '0912345678';
+    const isIncoming = params.mode === 'incoming';
+    const partnerId = params.partnerId || '';
+    const jobId = params.jobId || '';
+    const partnerName = params.name || 'Đối tác JobFlash';
+    const partnerRole = params.role || 'Đối Tác Thợ';
+    const partnerPhone = params.phone || '';
 
-    const [callStatus, setCallStatus] = useState<'calling' | 'connected'>('calling');
+    const [callStatus, setCallStatus] = useState<'incoming' | 'calling' | 'connected'>(
+        isIncoming ? 'incoming' : 'calling'
+    );
     const [callDuration, setCallDuration] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
     const [isSpeaker, setIsSpeaker] = useState(false);
@@ -32,7 +48,28 @@ export default function InAppCallScreen() {
     const waveAnim1 = useRef(new Animated.Value(1)).current;
     const waveAnim2 = useRef(new Animated.Value(1)).current;
 
-    // Hiệu ứng sóng âm thanh lan tỏa
+    const sendCallSignal = (type: 'offer' | 'accept' | 'reject' | 'hangup') => {
+        if (!currentUser?.id || (!partnerId && !jobId)) return;
+        SocketClient.emit('call:signal', {
+            toUserId: partnerId || undefined,
+            jobId: jobId || undefined,
+            fromUserId: currentUser.id,
+            fromName: currentUser.fullName || 'Người dùng JobFlash',
+            fromRole: userRole === 'worker' ? 'Đối Tác Thợ' : 'Người Thuê Việc',
+            fromPhone: currentUser.phone || '',
+            signal: { type },
+        });
+    };
+
+    const closeCallScreen = () => {
+        if (router.canGoBack()) {
+            router.back();
+        } else {
+            router.replace('/(shared)/chat');
+        }
+    };
+
+    // Hiệu ứng sóng âm thanh lan tỏa + Gửi/Nhận tín hiệu cuộc gọi đúng người nhận
     useEffect(() => {
         Animated.loop(
             Animated.stagger(600, [
@@ -47,13 +84,30 @@ export default function InAppCallScreen() {
             ])
         ).start();
 
-        // Tự động chuyển sang Connected sau 3.5 giây mô phỏng
-        const connectTimer = setTimeout(() => {
-            setCallStatus('connected');
-        }, 3500);
+        if (!isIncoming) {
+            sendCallSignal('offer');
+        }
 
-        return () => clearTimeout(connectTimer);
-    }, []);
+        if (!currentUser?.id) return;
+        const offSignal = SocketClient.on(`call_signal_${currentUser.id}`, (payload: any) => {
+            if (!payload?.signal || payload.fromUserId === currentUser.id) return;
+            if (partnerId && payload.fromUserId !== partnerId) return;
+
+            const sigType = payload.signal.type;
+            if (sigType === 'accept') {
+                setCallStatus('connected');
+            } else if (sigType === 'reject') {
+                Alert.alert('Cuộc gọi bị từ chối', `${partnerName} hiện đang bận.`);
+                closeCallScreen();
+            } else if (sigType === 'hangup') {
+                closeCallScreen();
+            }
+        });
+
+        return () => {
+            offSignal();
+        };
+    }, [currentUser?.id, partnerId, jobId, isIncoming]);
 
     // Bộ đếm thời lượng cuộc gọi
     useEffect(() => {
@@ -72,21 +126,29 @@ export default function InAppCallScreen() {
         return `${mins < 10 ? '0' : ''}${mins}:${secs < 10 ? '0' : ''}${secs}`;
     };
 
+    const handleAcceptCall = () => {
+        sendCallSignal('accept');
+        setCallStatus('connected');
+    };
+
+    const handleRejectCall = () => {
+        sendCallSignal('reject');
+        closeCallScreen();
+    };
+
     const handleEndCall = () => {
-        if (router.canGoBack()) {
-            router.back();
-        } else {
-            router.replace('/(shared)/chat');
-        }
+        sendCallSignal(callStatus === 'incoming' ? 'reject' : 'hangup');
+        closeCallScreen();
     };
 
     const handleSwitchToCellular = () => {
-        Linking.openURL(`tel:${partnerPhone}`);
-        if (router.canGoBack()) {
-            router.back();
-        } else {
-            router.replace('/(shared)/chat');
+        if (!partnerPhone) {
+            Alert.alert('Thông báo', 'Chưa có số điện thoại của đối tác.');
+            return;
         }
+        sendCallSignal('hangup');
+        Linking.openURL(`tel:${partnerPhone.replace(/\s+/g, '')}`);
+        closeCallScreen();
     };
 
     return (
@@ -118,7 +180,11 @@ export default function InAppCallScreen() {
                         {partnerRole}
                     </Text>
                     <Text style={{ fontSize: 15, color: callStatus === 'connected' ? '#34d399' : '#f59e0b', fontWeight: '700', marginTop: 4 }}>
-                        {callStatus === 'connected' ? formatDuration(callDuration) : 'Đang đổ chuông...'}
+                        {callStatus === 'connected'
+                            ? formatDuration(callDuration)
+                            : callStatus === 'incoming'
+                            ? 'Cuộc gọi đến...'
+                            : 'Đang đổ chuông...'}
                     </Text>
                 </View>
 
@@ -178,7 +244,50 @@ export default function InAppCallScreen() {
                         </Text>
                     </TouchableOpacity>
 
-                    {/* Hàng nút Mic, Loa, Ngắt cuộc gọi */}
+                    {/* Hàng nút điều khiển */}
+                    {callStatus === 'incoming' ? (
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', width: '100%', paddingHorizontal: 40 }}>
+                            <TouchableOpacity
+                                activeOpacity={0.9}
+                                onPress={handleRejectCall}
+                                style={{
+                                    width: 72,
+                                    height: 72,
+                                    borderRadius: 36,
+                                    backgroundColor: '#ef4444',
+                                    justifyContent: 'center',
+                                    alignItems: 'center',
+                                    shadowColor: '#ef4444',
+                                    shadowOffset: { width: 0, height: 6 },
+                                    shadowOpacity: 0.5,
+                                    shadowRadius: 16,
+                                    elevation: 8,
+                                }}
+                            >
+                                <PhoneOff size={32} color="#ffffff" />
+                            </TouchableOpacity>
+
+                            <TouchableOpacity
+                                activeOpacity={0.9}
+                                onPress={handleAcceptCall}
+                                style={{
+                                    width: 72,
+                                    height: 72,
+                                    borderRadius: 36,
+                                    backgroundColor: '#10b981',
+                                    justifyContent: 'center',
+                                    alignItems: 'center',
+                                    shadowColor: '#10b981',
+                                    shadowOffset: { width: 0, height: 6 },
+                                    shadowOpacity: 0.5,
+                                    shadowRadius: 16,
+                                    elevation: 8,
+                                }}
+                            >
+                                <Phone size={32} color="#ffffff" />
+                            </TouchableOpacity>
+                        </View>
+                    ) : (
                     <View style={{ flexDirection: 'row', justifyContent: 'space-around', alignItems: 'center', width: '100%', paddingHorizontal: 20 }}>
                         {/* Nút Mute Mic (Toggle - Section 5) */}
                         <TouchableOpacity
@@ -237,6 +346,7 @@ export default function InAppCallScreen() {
                             {isSpeaker ? <Volume2 size={24} color="#2563eb" /> : <VolumeX size={24} color="#ffffff" />}
                         </TouchableOpacity>
                     </View>
+                    )}
                 </View>
             </View>
         </SafeAreaView>

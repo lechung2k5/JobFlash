@@ -43,6 +43,8 @@ import { GOONG_MAPTILES_KEY, GoongService, GoongPlacePrediction } from '../../se
 import GlassBottomBar from '../../components/GlassBottomBar';
 import { useLocationStore } from '../../store/useLocationStore';
 import { useJobTrackingStore } from '../../store/useJobTrackingStore';
+import { JobFlashAPI } from '../../services/apiClient';
+import { SocketClient } from '../../services/socketClient';
 
 const MAX_SCAN_TIME = 180; // 3 phút tối đa
 const MIN_SCAN_TIME = 15;  // 15 giây tối thiểu
@@ -65,6 +67,7 @@ export default function RequesterRadarScreen() {
 
     // Nhận thông số từ form dịch vụ trước đó nếu có
     const params = useLocalSearchParams<{
+        existingJobId?: string;
         address?: string;
         lat?: string;
         lng?: string;
@@ -76,7 +79,7 @@ export default function RequesterRadarScreen() {
         jobNote?: string;
     }>();
 
-    const isInitiallyScanning = Boolean(params.isScanning === 'true' || params.category);
+    const isInitiallyScanning = Boolean(params.isScanning === 'true' || params.category || params.existingJobId);
 
     // Quản lý 3 trạng thái của màn hình: 'idle' (Mặc định) | 'scanning' (Đang quét)
     const [screenState, setScreenState] = useState<'idle' | 'scanning'>(
@@ -99,9 +102,25 @@ export default function RequesterRadarScreen() {
         params.address || (storedLocation.isAutoLocationEnabled ? (storedLocation.address || 'Đang lấy vị trí GPS...') : (storedLocation.address || 'Chưa chọn vị trí'))
     );
 
-    // Số thợ cần tuyển
+    // Số thợ cần tuyển & trạng thái đơn hàng thật
     const targetWorkers = parseInt(params.workersCount || '', 10) || 1;
-    const [acceptedWorkers, setAcceptedWorkers] = useState<number>(1);
+    const [acceptedWorkers, setAcceptedWorkers] = useState<number>(0);
+    const [activeJobId, setActiveJobId] = useState<string | null>(params.existingJobId || null);
+    const activeJobIdRef = useRef<string | null>(params.existingJobId || null);
+    const isAcceptedRef = useRef<boolean>(false);
+
+    useEffect(() => {
+        activeJobIdRef.current = activeJobId;
+    }, [activeJobId]);
+
+    // Tự động hủy đơn nếu người dùng thoát khỏi màn hình Radar (bấm Back hệ thống) khi chưa có thợ nhận
+    useEffect(() => {
+        return () => {
+            if (activeJobIdRef.current && !isAcceptedRef.current) {
+                JobFlashAPI.jobs.cancelJob(activeJobIdRef.current).catch(() => {});
+            }
+        };
+    }, []);
 
     // Quản lý thời gian quét tìm thợ
     const [remainingSeconds, setRemainingSeconds] = useState<number>(MAX_SCAN_TIME);
@@ -248,7 +267,8 @@ export default function RequesterRadarScreen() {
     };
 
     // Chuyển tiếp sang màn hình Tiến độ công việc khi đủ thợ nhận cuốc (Đặc tả TienDoCV.md)
-    const handleStartJobAndGoToTracking = useCallback(() => {
+    const handleStartJobAndGoToTracking = useCallback((acceptedPayload?: any) => {
+        isAcceptedRef.current = true;
         const finalAddr =
             currentAddress !== 'Chưa chọn vị trí' && currentAddress !== 'Đang lấy vị trí GPS...'
                 ? currentAddress
@@ -266,14 +286,20 @@ export default function RequesterRadarScreen() {
         const finalPrice = !isNaN(parsedTotal) && parsedTotal > 0 ? parsedTotal : 1050000;
 
         useJobTrackingStore.getState().startJobFromRadar({
+            jobId: acceptedPayload?.job?.id || activeJobId || undefined,
             category: params.category || 'phuc-vu',
+            title: acceptedPayload?.job?.title || undefined,
             address: finalAddr,
             lat: currentLat || 10.8031,
             lng: currentLng || 106.6784,
-            workersCount: targetWorkers || 3,
+            workersCount: targetWorkers || 1,
             totalPrice: finalPrice,
             paymentMethod,
             jobNote: params.jobNote,
+            acceptedWorker: acceptedPayload?.worker,
+            acceptedWorkers:
+                acceptedPayload?.workers ||
+                acceptedPayload?.job?.assignments?.map((a: any) => a.worker).filter(Boolean),
         });
 
         router.replace({
@@ -286,38 +312,172 @@ export default function RequesterRadarScreen() {
         });
     }, [currentAddress, params, currentLat, currentLng, targetWorkers]);
 
-    // Tự động gia tăng số thợ đã nhận cuốc & tự động chuyển tiếp khi đủ số lượng
+    // Tạo đơn thật lên Backend khi bắt đầu quét & lắng nghe sự kiện Thợ nhận đơn qua Socket.io
     useEffect(() => {
         if (screenState !== 'scanning') return;
-        if (acceptedWorkers >= targetWorkers) return;
+        let isMounted = true;
 
-        const interval = setInterval(() => {
+        const syncJobState = (job: any) => {
+            if (!isMounted || !job || isAcceptedRef.current) return;
+            if (typeof job.workersAccepted === 'number') {
+                setAcceptedWorkers(job.workersAccepted);
+            }
+            if (job.status === 'ONDUTY' || (typeof job.workersAccepted === 'number' && job.workersAccepted >= targetWorkers)) {
+                handleStartJobAndGoToTracking({
+                    job,
+                    worker: job.assignments?.[0]?.worker,
+                });
+            }
+        };
+
+        const initRealJobAndSocket = async () => {
+            if (activeJobId) {
+                SocketClient.emit('job:join_room', { jobId: activeJobId });
+                JobFlashAPI.jobs
+                    .getJobById(activeJobId)
+                    .then(syncJobState)
+                    .catch(() => {});
+                return;
+            }
+            if (!activeJobId) {
+                const parsedTotal = parseFloat(params.totalPrice || '');
+                const finalPrice = !isNaN(parsedTotal) && parsedTotal > 0 ? parsedTotal : 250000;
+                const wagePerWorker = Math.round(finalPrice / Math.max(1, targetWorkers));
+                const jobAddr =
+                    currentAddress !== 'Chưa chọn vị trí' && currentAddress !== 'Đang lấy vị trí GPS...'
+                        ? currentAddress
+                        : params.address || 'TP. Hồ Chí Minh';
+
+                const CATEGORY_TITLES: Record<string, string> = {
+                    'van-chuyen': 'Vận chuyển & Giao hàng',
+                    've-sinh-don-dep': 'Vệ sinh dọn dẹp',
+                    'viec-nang': 'Bốc xếp & Việc nặng',
+                    'sua-chua': 'Sửa chữa điện nước',
+                    'phuc-vu': 'Phục vụ & Sự kiện',
+                    'cham-soc': 'Chăm sóc người thân / thú cưng',
+                    'chuyen-mon': 'Thợ kỹ thuật chuyên môn',
+                    'khac': 'Việc làm nhanh',
+                };
+                const rawNote = params.jobNote || '';
+                const shortTitle =
+                    rawNote && rawNote.length <= 60 && !rawNote.includes('|')
+                        ? rawNote
+                        : CATEGORY_TITLES[params.category || 'khac'] || 'Yêu cầu tìm thợ nhanh';
+
+                try {
+                    const created = await JobFlashAPI.jobs.createJob({
+                        title: shortTitle,
+                        category: params.category || 'khac',
+                        description: rawNote || undefined,
+                        paymentMethod: params.paymentMethod || 'CASH',
+                        workersNeeded: targetWorkers,
+                        wageType: 'PACKAGE',
+                        wagePerWorker,
+                        latitude: currentLat || 10.7769,
+                        longitude: currentLng || 106.7009,
+                        address: jobAddr,
+                    });
+
+                    if (isMounted && created?.id) {
+                        setActiveJobId(created.id);
+                        SocketClient.emit('job:join_room', { jobId: created.id });
+                    }
+                } catch (err: any) {
+                    const msg = err?.message || (language === 'vi' ? 'Không thể kết nối máy chủ để tìm thợ.' : 'Cannot connect to server.');
+                    if (isMounted) {
+                        Alert.alert(
+                            language === 'vi' ? 'Không thể tạo đơn mới' : 'Cannot Create Order',
+                            msg,
+                            [{ text: 'OK', onPress: () => router.back() }]
+                        );
+                    }
+                }
+            }
+        };
+
+        initRealJobAndSocket();
+
+        const offAccepted = SocketClient.on('job:accepted', (payload: any) => {
+            if (!isMounted) return;
             setAcceptedWorkers((prev) => {
-                const next = prev + 1;
+                const next = typeof payload?.job?.workersAccepted === 'number'
+                    ? payload.job.workersAccepted
+                    : prev + 1;
                 if (next >= targetWorkers) {
                     setTimeout(() => {
-                        handleStartJobAndGoToTracking();
-                    }, 1200);
+                        handleStartJobAndGoToTracking(payload);
+                    }, 800);
                 }
                 return next;
             });
-        }, 8000);
+        });
 
-        return () => clearInterval(interval);
-    }, [screenState, targetWorkers, acceptedWorkers, handleStartJobAndGoToTracking]);
+        const offWorkerCancelled = SocketClient.on('job:worker_cancelled', (payload: any) => {
+            if (!isMounted) return;
+            if (activeJobIdRef.current && payload?.jobId && payload.jobId !== activeJobIdRef.current) return;
+            setAcceptedWorkers((prev) =>
+                typeof payload?.workersAccepted === 'number'
+                    ? payload.workersAccepted
+                    : Math.max(0, prev - 1)
+            );
+            if (payload?.reason) {
+                Alert.alert(
+                    language === 'vi' ? 'Thợ vừa hủy nhận đơn' : 'Worker Cancelled',
+                    language === 'vi'
+                        ? `Lý do: "${payload.reason}". Hệ thống đang tiếp tục tìm thợ khác cho bạn.`
+                        : `Reason: "${payload.reason}". Continuing search for another worker.`
+                );
+            }
+        });
+
+        // Polling dự phòng mỗi 3s đề phòng Socket bị lỡ sự kiện job:accepted
+        const pollTimer = activeJobId
+            ? setInterval(() => {
+                  if (isAcceptedRef.current) return;
+                  SocketClient.emit('job:join_room', { jobId: activeJobId });
+                  JobFlashAPI.jobs
+                      .getJobById(activeJobId)
+                      .then(syncJobState)
+                      .catch(() => {});
+              }, 3000)
+            : null;
+
+        return () => {
+            isMounted = false;
+            if (pollTimer) clearInterval(pollTimer);
+            offAccepted();
+            offWorkerCancelled();
+        };
+    }, [screenState, activeJobId]);
 
     // Khởi tạo lại phiên quét khi bấm "Tìm lại ngay"
     const handleRestartScan = () => {
         setShowTimeoutModal(false);
+        setActiveJobId(null);
+        setAcceptedWorkers(0);
         setRemainingSeconds(MAX_SCAN_TIME);
         setScreenState('scanning');
         handleRecenter();
     };
 
-    // Chuyển về trạng thái Idle khi hủy hoặc đóng modal quá giờ
-    const handleBackToIdle = () => {
-        setShowTimeoutModal(false);
+    // Hủy đơn & quay lại form đã nhập trước đó (nếu đi từ form tạo việc) hoặc về trạng thái Idle
+    const handleBackToIdle = async () => {
+        const jobIdToCancel = activeJobId || activeJobIdRef.current;
+        activeJobIdRef.current = null;
+        setActiveJobId(null);
         setScreenState('idle');
+        setAcceptedWorkers(0);
+        setShowTimeoutModal(false);
+
+        if (jobIdToCancel) {
+            await JobFlashAPI.jobs.cancelJob(jobIdToCancel).catch(() => {});
+        }
+
+        if (isInitiallyScanning && router.canGoBack()) {
+            router.back();
+            return;
+        }
+
         setRemainingSeconds(MAX_SCAN_TIME);
         handleRecenter();
     };
@@ -1158,22 +1318,6 @@ export default function RequesterRadarScreen() {
 
                             {/* CỤM NÚT THAO TÁC (CTA STACK) */}
                             <View style={{ gap: 10 }}>
-                                {/* Nút mô phỏng (Nền xanh lá nổi bật) */}
-                                <TouchableOpacity
-                                    activeOpacity={0.88}
-                                    onPress={handleStartJobAndGoToTracking}
-                                    style={[
-                                        styles.primaryButton,
-                                        { backgroundColor: '#10b981' },
-                                        shadows.card,
-                                    ]}
-                                >
-                                    <Zap size={18} color="#ffffff" fill="#ffffff" />
-                                    <Text style={styles.primaryButtonText}>
-                                        {language === 'vi' ? 'Mô phỏng: Đã đủ thợ nhận cuốc' : 'Demo: Workers Confirmed'}
-                                    </Text>
-                                </TouchableOpacity>
-
                                 {/* Nút Hủy tìm kiếm (Destructive Button) */}
                                 <TouchableOpacity
                                     activeOpacity={canCancel ? 0.85 : 1}

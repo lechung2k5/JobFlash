@@ -1,4 +1,4 @@
-import { IsString, IsNotEmpty, IsNumber, IsEnum, Min } from 'class-validator';
+import { IsString, IsNotEmpty, IsNumber, IsEnum, Min, IsOptional } from 'class-validator';
 import { ApiProperty } from '@nestjs/swagger';
 import { WageType } from '@prisma/client';
 
@@ -38,4 +38,14 @@ export class CreateJobDto {
   @IsString()
   @IsNotEmpty()
   address: string;
+
+  @ApiProperty({ example: 'Giao tới: Q.7 | Người nhận: Trần Bình (0987654321)', required: false })
+  @IsString()
+  @IsOptional()
+  description?: string;
+
+  @ApiProperty({ example: 'CASH', required: false })
+  @IsString()
+  @IsOptional()
+  paymentMethod?: string;
 }

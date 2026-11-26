@@ -6,6 +6,7 @@ export interface TrackingWorker {
     id: string;
     name: string;
     initials: string;
+    avatarUrl?: string;
     star: string;
     phone: string;
     statusText: string;
@@ -15,6 +16,7 @@ export interface TrackingWorker {
     lng: number;
     distanceText?: string;
     etaText?: string;
+    proofImageUrl?: string;
 }
 
 export interface ActiveJob {
@@ -41,6 +43,8 @@ export interface ActiveJob {
         materialsNote: string;
     };
     materialCost?: number;
+    pickupImageUrl?: string;
+    proofImageUrl?: string;
     unreadMessagesCount: number;
     createdAt: string;
 }
@@ -80,11 +84,31 @@ export interface CompletedJobItem {
 interface JobTrackingState {
     pendingJob: PendingJobData | null;
     activeJob: ActiveJob | null;
+    activeWorkerAssignment: {
+        jobId: string;
+        assignmentId: string;
+        title: string;
+        category: string;
+        address: string;
+        description?: string;
+        wagePerWorker: string;
+        requesterName?: string;
+        requesterPhone?: string;
+        jobLat?: string;
+        jobLng?: string;
+        status?: string;
+        startedAt?: number;
+    } | null;
     completedJobs: CompletedJobItem[];
+    unreadChatCount: number;
 
     // Actions
+    incrementUnreadChat: () => void;
+    clearUnreadChat: () => void;
+    setActiveWorkerAssignment: (assignment: JobTrackingState['activeWorkerAssignment']) => void;
     setPendingJob: (job: PendingJobData) => void;
     startJobFromRadar: (params?: {
+        jobId?: string;
         category?: string;
         title?: string;
         address?: string;
@@ -100,12 +124,40 @@ interface JobTrackingState {
         description?: string;
         materialsNote?: string;
         jobNote?: string;
+        acceptedWorker?: {
+            id: string;
+            fullName: string;
+            phone: string;
+            avatarUrl?: string;
+            workerProfile?: {
+                ratingAvg?: number;
+                portraitUrl?: string;
+                latitude?: number;
+                longitude?: number;
+                vehiclePlateNumber?: string;
+            };
+        };
+        acceptedWorkers?: Array<{
+            id: string;
+            fullName: string;
+            phone: string;
+            avatarUrl?: string;
+            workerProfile?: {
+                ratingAvg?: number;
+                portraitUrl?: string;
+                latitude?: number;
+                longitude?: number;
+                vehiclePlateNumber?: string;
+            };
+        }>;
     }) => void;
     setStep: (step: 1 | 2 | 3 | 4) => void;
     updateWorkerStatus: (workerId: string, statusType: 'en_route' | 'arrived' | 'working', statusText: string) => void;
+    updateWorkerLocation: (workerId: string, lat: number, lng: number) => void;
+    setPickupImageUrl: (url: string) => void;
+    setProofImageUrl: (url: string, workerId?: string) => void;
     completeJob: (rating?: number, materialCost?: number) => void;
     cancelJob: (reason: string) => void;
-    resetToDemoActiveJob: () => void;
     clearActiveJob: () => void;
 }
 
@@ -266,7 +318,14 @@ export const useJobTrackingStore = create<JobTrackingState>()(
         (set, get) => ({
             pendingJob: null,
             activeJob: null, // Mặc định chưa có việc để hiển thị đúng trạng thái thực tế
-            completedJobs: INITIAL_HISTORY,
+            activeWorkerAssignment: null,
+            completedJobs: [],
+            unreadChatCount: 0,
+
+            incrementUnreadChat: () => set((s) => ({ unreadChatCount: s.unreadChatCount + 1 })),
+            clearUnreadChat: () => set({ unreadChatCount: 0 }),
+
+            setActiveWorkerAssignment: (assignment) => set({ activeWorkerAssignment: assignment }),
 
             // Lưu trữ thông tin đơn việc từ Form khi khách bấm tìm thợ
             setPendingJob: (job) => {
@@ -309,16 +368,45 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                 const pending = get().pendingJob;
                 const currentActive = get().activeJob;
 
+                const buildRealWorkerList = (lat: number, lng: number, count: number): TrackingWorker[] => {
+                    const list =
+                        params?.acceptedWorkers && params.acceptedWorkers.length > 0
+                            ? params.acceptedWorkers
+                            : params?.acceptedWorker
+                            ? [params.acceptedWorker]
+                            : [];
+                    if (list.length === 0) return generateWorkers(lat, lng, count);
+                    return list.map((rw, idx) => {
+                        const parts = (rw.fullName || 'Thợ').trim().split(/\s+/);
+                        const initials = parts.map((p) => p[0]?.toUpperCase() || '').join('').slice(0, 2) || 'JF';
+                        return {
+                            id: rw.id,
+                            name: rw.fullName || 'Đối tác thợ',
+                            initials,
+                            avatarUrl: rw.avatarUrl || rw.workerProfile?.portraitUrl,
+                            star: String((rw.workerProfile?.ratingAvg || 5.0).toFixed(1)),
+                            phone: rw.phone || '',
+                            statusText: 'Đang di chuyển tới điểm hẹn',
+                            statusType: 'en_route',
+                            statusColor: '#d97706',
+                            lat: rw.workerProfile?.latitude || lat - 0.002 * (idx + 1),
+                            lng: rw.workerProfile?.longitude || lng - 0.003 * (idx + 1),
+                            distanceText: 'Đang đến',
+                            etaText: 'Đang di chuyển',
+                        };
+                    });
+                };
+
                 // Nếu đã có pendingJob từ Form trước đó, ưu tiên sử dụng thông tin chính xác từ Form
                 if (pending) {
                     const lat = params?.lat || pending.lat || 10.8031;
                     const lng = params?.lng || pending.lng || 106.6784;
                     const workersCount = params?.workersCount || pending.workersCount || 1;
-                    const workers = generateWorkers(lat, lng, workersCount);
+                    const workers = buildRealWorkerList(lat, lng, workersCount);
                     const finalPrice = params?.totalPrice && params.totalPrice > 0 ? params.totalPrice : pending.totalPrice;
 
                     const updatedJob: ActiveJob = {
-                        id: currentActive?.id || `#JF-${Math.floor(1000 + Math.random() * 9000)}`,
+                        id: params?.jobId || currentActive?.id || `#JF-${Math.floor(1000 + Math.random() * 9000)}`,
                         title: params?.title || pending.title,
                         category: params?.category || pending.category,
                         address: params?.address || pending.address,
@@ -365,12 +453,12 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                 const workersCount = params?.workersCount || 1;
                 const lat = params?.lat || 10.8031;
                 const lng = params?.lng || 106.6784;
-                const workers = generateWorkers(lat, lng, workersCount);
-                const randomId = `#JF-${Math.floor(1000 + Math.random() * 9000)}`;
+                const workers = buildRealWorkerList(lat, lng, workersCount);
+                const jobId = params?.jobId || `#JF-${Math.floor(1000 + Math.random() * 9000)}`;
 
                 const newJob: ActiveJob = {
-                    id: randomId,
-                    title: category === 'sua-chua'
+                    id: jobId,
+                    title: params?.title || (category === 'sua-chua'
                         ? 'Sửa chữa điện nước & thiết bị'
                         : category === 've-sinh-don-dep'
                         ? 'Vệ sinh dọn dẹp căn hộ'
@@ -382,7 +470,7 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                         ? 'Chăm sóc người thân & thú cưng'
                         : category === 'chuyen-mon'
                         ? 'Thợ kỹ thuật chuyên môn cao'
-                        : 'Dọn dẹp & Phục vụ sự kiện',
+                        : 'Dọn dẹp & Phục vụ sự kiện'),
                     category,
                     address: params?.address || 'Sảnh Diamond, White Palace, 194 Hoàng Văn Thụ, Phú Nhuận',
                     lat,
@@ -393,9 +481,9 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                     paymentMethodLabel: methodLabel,
                     paymentStatusText: statusText,
                     isTechnicalOrRepair: isTechnical,
-                    currentStep: 3,
+                    currentStep: params?.acceptedWorker ? 2 : 3,
                     status: 'in_progress',
-                    startTime: '14:00',
+                    startTime: 'Hiện tại',
                     workers,
                     jobDetails: {
                         addressDetail: params?.addressDetail || params?.address || 'Sảnh Diamond, Tầng 2, White Palace Hoàng Văn Thụ, P.9, Q. Phú Nhuận, TP.HCM',
@@ -414,6 +502,59 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                 const current = get().activeJob;
                 if (!current) return;
                 set({ activeJob: { ...current, currentStep: step } });
+            },
+
+            updateWorkerLocation: (workerId, lat, lng) => {
+                const current = get().activeJob;
+                if (!current) return;
+                const toRad = (d: number) => (d * Math.PI) / 180;
+                const dLat = toRad(current.lat - lat);
+                const dLng = toRad(current.lng - lng);
+                const a =
+                    Math.sin(dLat / 2) * Math.sin(dLat / 2) +
+                    Math.cos(toRad(lat)) * Math.cos(toRad(current.lat)) * Math.sin(dLng / 2) * Math.sin(dLng / 2);
+                const distM = Math.round(6371000 * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a)));
+                const distText = distM >= 1000 ? `${(distM / 1000).toFixed(1)} km` : `${distM} m`;
+                const etaMin = Math.max(1, Math.ceil((distM / 1000) * 3));
+
+                const nextWorkers = current.workers.map((w) =>
+                    w.id === workerId
+                        ? {
+                              ...w,
+                              lat,
+                              lng,
+                              distanceText: distM < 80 ? 'Tại điểm' : distText,
+                              etaText: distM < 80 ? 'Đã đến' : `~${etaMin} phút`,
+                              statusText:
+                                  w.statusType === 'en_route'
+                                      ? `Đang di chuyển (${distText} • ~${etaMin} phút)`
+                                      : w.statusText,
+                          }
+                        : w
+                );
+                set({ activeJob: { ...current, workers: nextWorkers } });
+            },
+
+            setPickupImageUrl: (url) => {
+                const current = get().activeJob;
+                if (!current) return;
+                set({ activeJob: { ...current, pickupImageUrl: url } });
+            },
+
+            setProofImageUrl: (url, workerId) => {
+                const current = get().activeJob;
+                if (!current) return;
+                set({
+                    activeJob: {
+                        ...current,
+                        proofImageUrl: url,
+                        workers: workerId
+                            ? current.workers.map((w) =>
+                                  w.id === workerId ? { ...w, proofImageUrl: url } : w
+                              )
+                            : current.workers,
+                    },
+                });
             },
 
             updateWorkerStatus: (workerId, statusType, statusText) => {
@@ -470,10 +611,6 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                     pendingJob: null,
                     completedJobs: [cancelledItem, ...get().completedJobs],
                 });
-            },
-
-            resetToDemoActiveJob: () => {
-                set({ activeJob: DEFAULT_DEMO_JOB, pendingJob: null });
             },
 
             clearActiveJob: () => {

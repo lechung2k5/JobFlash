@@ -713,6 +713,17 @@ export default function KhacJobScreen() {
                         const finalAddress = address.trim() || savedLocation.address;
                         setStoreLocation(finalAddress, finalLat, finalLng);
 
+                        const taskLabels = selectedTasks.map((id) => QUICK_TASKS.find((t) => t.id === id)?.label || id);
+                        const fullJobNote = [
+                            `Tên việc: ${jobTitle.trim()}`,
+                            `Phân loại: ${taskTypeLabel}${effortObj?.label ? ` (${effortObj.label})` : ''}`,
+                            travelObj?.label ? `Di chuyển: ${travelObj.label}` : '',
+                            taskLabels.length > 0 ? `Đầu việc: ${taskLabels.join(', ')}` : '',
+                            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+                            locationDetail.trim() ? `Chi tiết vị trí: ${locationDetail.trim()}` : '',
+                            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+                        ].filter(Boolean).join(' | ');
+
                         router.push({
                             pathname: '/(requester)/radar',
                             params: {
@@ -725,7 +736,7 @@ export default function KhacJobScreen() {
                                 totalPrice: String(grandTotal),
                                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                                jobNote: specialNotes || jobTitle || '',
+                                jobNote: fullJobNote,
                             },
                         });
                     },

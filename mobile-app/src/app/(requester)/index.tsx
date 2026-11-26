@@ -1,4 +1,4 @@
-import React, { useRef, useState } from 'react';
+import React, { useRef, useState, useEffect, useCallback } from 'react';
 import {
     View,
     Text,
@@ -13,7 +13,9 @@ import { Image } from 'expo-image';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
+import { useRouter, useFocusEffect } from 'expo-router';
+import { JobFlashAPI } from '../../services/apiClient';
+import { useJobTrackingStore } from '../../store/useJobTrackingStore';
 import {
     Plus,
     ArrowRight,
@@ -214,8 +216,119 @@ export default function RequesterHomeScreen() {
         { key: 'khac', name: language === 'vi' ? 'Khác' : 'Others', icon: CATE_ICONS['khac'], index: 7 },
     ];
 
+    const activeJob = useJobTrackingStore((state) => state.activeJob);
+    const [findingJob, setFindingJob] = useState<any>(null);
+
+    // Khôi phục trạng thái đơn đang hoạt động mỗi khi màn hình Home được focus (KHÔNG tự động nhảy sang màn hình Radar)
+    useFocusEffect(
+        useCallback(() => {
+            JobFlashAPI.jobs
+                .getMyActiveJob()
+                .then((res) => {
+                    const job = res?.requesterJob;
+                    if (!job) {
+                        setFindingJob(null);
+                        if (useJobTrackingStore.getState().activeJob?.status === 'in_progress') {
+                            useJobTrackingStore.getState().clearActiveJob();
+                        }
+                        return;
+                    }
+                    if (job.status === 'FINDING_WORKERS') {
+                        setFindingJob(job);
+                    } else if (job.status === 'ONDUTY') {
+                        setFindingJob(null);
+                        const firstAssignment = job.assignments?.[0];
+                        const firstWorker = firstAssignment?.worker;
+                        useJobTrackingStore.getState().startJobFromRadar({
+                            jobId: job.id,
+                            category: job.category,
+                            title: job.title,
+                            address: job.address,
+                            lat: job.latitude,
+                            lng: job.longitude,
+                            workersCount: job.workersNeeded || 1,
+                            totalPrice: Number(job.totalWage || 0),
+                            jobNote: job.description || '',
+                            acceptedWorker: firstWorker,
+                            acceptedWorkers: job.assignments?.map((a: any) => a.worker).filter(Boolean),
+                        });
+                        if (firstAssignment?.pickupImageUrl) {
+                            useJobTrackingStore.getState().setPickupImageUrl(firstAssignment.pickupImageUrl);
+                        }
+                        if (firstAssignment?.status === 'ARRIVED') {
+                            useJobTrackingStore.getState().setStep(2);
+                        } else if (firstAssignment?.status === 'IN_PROGRESS') {
+                            useJobTrackingStore.getState().setStep(3);
+                        }
+                    }
+                })
+                .catch(() => {});
+        }, [])
+    );
+
+    const ensureCanCreateNewJob = (onAllowed: () => void) => {
+        if (activeJob && activeJob.status === 'in_progress') {
+            Alert.alert(
+                language === 'vi' ? 'Bạn đang có đơn chưa hoàn tất' : 'Active Order in Progress',
+                language === 'vi'
+                    ? 'Mỗi tài khoản chỉ có thể thực hiện 1 đơn tại một thời điểm. Vui lòng hoàn tất đơn hiện tại trước.'
+                    : 'Only 1 active order is allowed at a time. Please complete your current order first.',
+                [
+                    { text: language === 'vi' ? 'Đóng' : 'Close', style: 'cancel' },
+                    {
+                        text: language === 'vi' ? 'Xem tiến độ' : 'View Progress',
+                        onPress: () => router.push('/(requester)/tracking'),
+                    },
+                ]
+            );
+            return;
+        }
+        if (findingJob) {
+            Alert.alert(
+                language === 'vi' ? 'Đang có đơn tìm thợ' : 'Active Worker Search',
+                language === 'vi'
+                    ? 'Bạn đang có một yêu cầu đang tìm thợ. Bạn muốn mở lại Radar hay hủy yêu cầu cũ để đặt đơn mới?'
+                    : 'You already have an active search. Resume Radar or cancel it to create a new one?',
+                [
+                    { text: language === 'vi' ? 'Đóng' : 'Close', style: 'cancel' },
+                    {
+                        text: language === 'vi' ? 'Hủy đơn cũ' : 'Cancel Old',
+                        style: 'destructive',
+                        onPress: async () => {
+                            await JobFlashAPI.jobs.cancelJob(findingJob.id).catch(() => {});
+                            setFindingJob(null);
+                        },
+                    },
+                    {
+                        text: language === 'vi' ? 'Mở Radar' : 'Open Radar',
+                        onPress: () =>
+                            router.push({
+                                pathname: '/(requester)/radar',
+                                params: {
+                                    existingJobId: findingJob.id,
+                                    address: findingJob.address,
+                                    lat: String(findingJob.latitude),
+                                    lng: String(findingJob.longitude),
+                                    workersCount: String(findingJob.workersNeeded || 1),
+                                    category: findingJob.category,
+                                    isScanning: 'true',
+                                    totalPrice: String(findingJob.totalWage || 0),
+                                    paymentMethod: findingJob.paymentMethod || 'CASH',
+                                    jobNote: findingJob.description || '',
+                                },
+                            }),
+                    },
+                ]
+            );
+            return;
+        }
+        onAllowed();
+    };
+
     const handleSelectCategory = (cat: typeof CATEGORIES[0]) => {
-        router.push(`/(requester)/categories/${cat.key}` as any);
+        ensureCanCreateNewJob(() => {
+            router.push(`/(requester)/categories/${cat.key}` as any);
+        });
     };
 
     const handleOpenPromoDetail = (promo: PromoItem) => {
@@ -362,7 +475,7 @@ export default function RequesterHomeScreen() {
                 <View style={{ paddingHorizontal: 16 }}>
                     <TouchableOpacity
                         activeOpacity={0.88}
-                        onPress={() => router.push('/(requester)/create')}
+                        onPress={() => ensureCanCreateNewJob(() => router.push('/(requester)/create'))}
                         style={[
                             {
                                 borderRadius: 22,
@@ -962,7 +1075,7 @@ export default function RequesterHomeScreen() {
                                     activeOpacity={0.88}
                                     onPress={() => {
                                         setSelectedPromo(null);
-                                        router.push('/(requester)/create');
+                                        ensureCanCreateNewJob(() => router.push('/(requester)/create'));
                                     }}
                                     style={{ borderRadius: 14, overflow: 'hidden' }}
                                 >

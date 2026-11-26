@@ -1,4 +1,4 @@
-import { Controller, Get, Put, Body, UseGuards, Request } from '@nestjs/common';
+import { Controller, Get, Put, Post, Delete, Body, UseGuards, Request } from '@nestjs/common';
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation, ApiBearerAuth } from '@nestjs/swagger';
 import { UsersService } from './users.service.js';
@@ -34,5 +34,41 @@ export class UsersController {
   @ApiOperation({ summary: 'Chuyển đổi vai trò hiển thị (requester <-> worker)' })
   async switchRole(@Request() req: any, @Body('role') role: string) {
     return this.usersService.switchRole(req.user.id, role);
+  }
+
+  @Put('worker-online')
+  @ApiOperation({ summary: 'Bật/tắt trạng thái Sẵn sàng nhận việc & cập nhật tọa độ thợ' })
+  async toggleWorkerOnline(
+    @Request() req: any,
+    @Body() body: { isOnline: boolean; latitude?: number; longitude?: number },
+  ) {
+    return this.usersService.setWorkerOnline(req.user.id, body.isOnline, body.latitude, body.longitude);
+  }
+
+  @Put('push-token')
+  @ApiOperation({ summary: 'Lưu Expo Push Token để nhận thông báo đẩy khi chạy nền' })
+  async savePushToken(@Request() req: any, @Body('pushToken') pushToken: string) {
+    return this.usersService.savePushToken(req.user.id, pushToken);
+  }
+
+  @Get('support-tickets')
+  @ApiOperation({ summary: 'Lấy danh sách yêu cầu hỗ trợ đã gửi của tài khoản hiện tại' })
+  async getMySupportTickets(@Request() req: any) {
+    return this.usersService.getMySupportTickets(req.user.id);
+  }
+
+  @Post('support-ticket')
+  @ApiOperation({ summary: 'Gửi yêu cầu hỗ trợ / khiếu nại từ người dùng' })
+  async submitSupportTicket(
+    @Request() req: any,
+    @Body() body: { subject: string; message: string; category?: string },
+  ) {
+    return this.usersService.submitSupportTicket(req.user.id, body);
+  }
+
+  @Delete('me')
+  @ApiOperation({ summary: 'Yêu cầu vô hiệu hóa / xóa tài khoản hiện tại' })
+  async deleteMyAccount(@Request() req: any) {
+    return this.usersService.deleteAccount(req.user.id);
   }
 }

@@ -631,7 +631,7 @@ export default function VeSinhDonDepJobScreen() {
     // Tính toán chi phí
     const parsedHourlyWage = parseInt(hourlyWage.replace(/\D/g, ''), 10) || 0;
     const parsedFixedPrice = parseInt(fixedPrice.replace(/\D/g, ''), 10) || 0;
-    const toolsFee = needTools ? 30000 : 0;
+    const toolsFee = needTools ? 30000 * workersCount : 0;
 
     const baseWage =
         pricingMode === 'hourly'
@@ -770,13 +770,18 @@ export default function VeSinhDonDepJobScreen() {
             booking_time: currentBookingTime,
         };
 
-        try {
-            await JobFlashAPI.jobs.createJob(jobPayload).catch((err) => {
-                console.log('[VeSinhDonDep] Local fallback: job created', err?.message);
-            });
-        } catch {
-            // Tiếp tục bình thường
-        }
+        const taskLabels = selectedTasks.map((id) => CLEANING_TASKS.find((t) => t.id === id)?.label || id);
+        const fullJobNote = [
+            `Loại hình: ${homeTypeObj?.label || 'Nhà ở'}${areaObj?.label ? ` (${areaObj.label})` : ''}`,
+            conditionObj?.label ? `Hiện trạng: ${conditionObj.label}` : '',
+            taskLabels.length > 0 ? `Đầu việc: ${taskLabels.join(', ')}` : '',
+            customTaskNote.trim() ? `Yêu cầu thêm: ${customTaskNote.trim()}` : '',
+            `Dụng cụ: ${needTools ? 'Thợ mang dụng cụ vệ sinh' : 'Khách có sẵn dụng cụ'}`,
+            hasPets ? 'Lưu ý: Nhà có thú cưng' : '',
+            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+            unitDetail.trim() ? `Chi tiết chỗ ở: ${unitDetail.trim()}` : '',
+            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+        ].filter(Boolean).join(' | ');
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
         const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
@@ -796,7 +801,7 @@ export default function VeSinhDonDepJobScreen() {
                 totalPrice: String(grandTotal),
                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                jobNote: specialNotes || '',
+                jobNote: fullJobNote,
             },
         });
     };
@@ -2091,7 +2096,7 @@ export default function VeSinhDonDepJobScreen() {
                                     >
                                         <Brush size={13} color={colors.secondary} />
                                         <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>
-                                            Dụng cụ: 30.000 đ
+                                            Dụng cụ: {toolsFee.toLocaleString('vi-VN')} đ
                                         </Text>
                                     </View>
                                 )}

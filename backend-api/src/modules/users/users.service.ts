@@ -1,5 +1,6 @@
-import { Injectable, NotFoundException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
+import { JobStatus, UserStatus } from '@prisma/client';
 import { UpdateWorkerProfileDto } from './dto/update-worker-profile.dto.js';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto.js';
 
@@ -96,5 +97,97 @@ export class UsersService {
       where: { id: userId },
       data: { activeRole: role },
     });
+  }
+
+  async setWorkerOnline(userId: string, isOnline: boolean, latitude?: number, longitude?: number) {
+    return this.prisma.workerProfile.upsert({
+      where: { userId },
+      create: {
+        userId,
+        isOnline,
+        latitude,
+        longitude,
+      },
+      update: {
+        isOnline,
+        ...(latitude !== undefined && longitude !== undefined ? { latitude, longitude } : {}),
+      },
+    });
+  }
+
+  async savePushToken(userId: string, pushToken: string) {
+    if (!pushToken) return { success: false };
+    await this.prisma.user.update({
+      where: { id: userId },
+      data: { pushToken },
+    });
+    return { success: true };
+  }
+
+  async getMySupportTickets(userId: string) {
+    return this.prisma.supportTicket.findMany({
+      where: { userId },
+      orderBy: { createdAt: 'desc' },
+      take: 20,
+    });
+  }
+
+  async submitSupportTicket(
+    userId: string,
+    body: { subject: string; message: string; category?: string },
+  ) {
+    const cleanSubject = (body.subject || '').trim();
+    const cleanMessage = (body.message || '').trim();
+    if (!cleanSubject || cleanMessage.length < 10) {
+      throw new BadRequestException('Vui lòng nhập tiêu đề và mô tả chi tiết tối thiểu 10 ký tự.');
+    }
+
+    const ticket = await this.prisma.supportTicket.create({
+      data: {
+        userId,
+        subject: cleanSubject,
+        message: cleanMessage,
+        category: body.category || 'GENERAL',
+      },
+    });
+
+    return {
+      success: true,
+      ticketId: ticket.id.slice(0, 8).toUpperCase(),
+      ticket,
+      message: 'Yêu cầu hỗ trợ của bạn đã được lưu vào hệ thống. Bộ phận CSKH sẽ phản hồi sớm.',
+    };
+  }
+
+  async deleteAccount(userId: string) {
+    const [activeJob, activeAssignment, wallet] = await Promise.all([
+      this.prisma.job.findFirst({
+        where: { requesterId: userId, status: { in: [JobStatus.FINDING_WORKERS, JobStatus.ONDUTY] } },
+      }),
+      this.prisma.jobAssignment.findFirst({
+        where: { workerId: userId, status: { in: ['ASSIGNED', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'] } },
+      }),
+      this.prisma.userWallet.findUnique({ where: { userId } }),
+    ]);
+
+    if (activeJob || activeAssignment) {
+      throw new BadRequestException('Bạn đang có đơn hàng chưa hoàn tất. Vui lòng hoàn thành hoặc hủy đơn trước khi xóa tài khoản.');
+    }
+    if (wallet && Number(wallet.debtBalance) > 0) {
+      throw new BadRequestException('Vui lòng tất toán hết công nợ hoa hồng trước khi xóa tài khoản.');
+    }
+
+    await this.prisma.$transaction(async (tx) => {
+      await tx.workerProfile.updateMany({
+        where: { userId },
+        data: { isOnline: false },
+      });
+      await tx.user.update({
+        where: { id: userId },
+        data: { status: UserStatus.BANNED },
+      });
+    });
+
+    return { success: true, message: 'Tài khoản đã được vô hiệu hóa.' };
   }
 }

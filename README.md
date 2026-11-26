@@ -201,8 +201,8 @@ docker compose ps
 
 3. Sinh Prisma Client và đồng bộ cấu trúc Database vào PostgreSQL:
    ```bash
-   npx prisma generate
-   npx prisma db push
+   npm run prisma:generate
+   npm run prisma:db:push
    ```
 
 4. Khởi động Backend API ở chế độ phát triển (Development):

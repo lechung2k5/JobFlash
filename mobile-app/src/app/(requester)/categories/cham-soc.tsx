@@ -666,6 +666,17 @@ export default function ChamSocJobScreen() {
                         const finalAddress = address.trim() || savedLocation.address;
                         setStoreLocation(finalAddress, finalLat, finalLng);
 
+                        const taskLabels = selectedTasks.map((id) => CARE_TASKS.find((t) => t.id === id)?.label || id);
+                        const fullJobNote = [
+                            `Đối tượng: ${recObj?.label || ''}${isMobilityApplicable ? ` (${mobObj?.label})` : ''}`,
+                            `Chuyên môn: ${needNursingSkill ? 'Cần nghiệp vụ điều dưỡng' : 'Chăm sóc cơ bản'}`,
+                            taskLabels.length > 0 ? `Đầu việc: ${taskLabels.join(', ')}` : '',
+                            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+                            houseDetail.trim() ? `Chi tiết nhà: ${houseDetail.trim()}` : '',
+                            customConditionDetail.trim() ? `Lưu ý bệnh lý/sinh hoạt: ${customConditionDetail.trim()}` : '',
+                            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+                        ].filter(Boolean).join(' | ');
+
                         router.push({
                             pathname: '/(requester)/radar',
                             params: {
@@ -678,7 +689,7 @@ export default function ChamSocJobScreen() {
                                 totalPrice: String(grandTotal),
                                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                                jobNote: specialNotes || customConditionDetail || '',
+                                jobNote: fullJobNote,
                             },
                         });
                     },

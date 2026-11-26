@@ -778,13 +778,15 @@ export default function SuaChuaJobScreen() {
             booking_time: currentBookingTime,
         };
 
-        try {
-            await JobFlashAPI.jobs.createJob(jobPayload).catch((err) => {
-                console.log('[SuaChua] Local fallback: job created', err?.message);
-            });
-        } catch {
-            // Tiếp tục
-        }
+        const fullJobNote = [
+            `Hạng mục: ${catObj?.label || 'Sửa chữa'}${sevObj?.label ? ` (${sevObj.label})` : ''}`,
+            jobPayload.selectedIssueLabels.length > 0 ? `Sự cố: ${jobPayload.selectedIssueLabels.join(', ')}` : '',
+            customIssueDetail.trim() ? `Mô tả lỗi: ${customIssueDetail.trim()}` : '',
+            `Vật tư: ${materialOption === 'customer_has_parts' ? 'Khách có sẵn vật tư' : 'Thợ mang / mua giúp vật tư'}`,
+            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+            houseDetail.trim() ? `Chi tiết nhà: ${houseDetail.trim()}` : '',
+            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+        ].filter(Boolean).join(' | ');
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
         const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
@@ -804,7 +806,7 @@ export default function SuaChuaJobScreen() {
                 totalPrice: String(grandTotal),
                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                jobNote: specialNotes || customIssueDetail || '',
+                jobNote: fullJobNote,
             },
         });
     };

@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, Modal, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -14,37 +14,73 @@ export default function WorkerWalletScreen() {
     const { colors, gradients, shadows, isDark } = useAppTheme();
     const { t, language } = useI18n();
 
-    const [debtBalance, setDebtBalance] = useState(35000); // 35.000đ (10% của 350.000đ)
-    const [debtLimit] = useState(200000);
+    const [debtBalance, setDebtBalance] = useState(0);
+    const [debtLimit, setDebtLimit] = useState(200000);
+    const [depositBalance, setDepositBalance] = useState(0);
+    const [totalEarnings, setTotalEarnings] = useState(0);
+    const [completedJobsCount, setCompletedJobsCount] = useState(0);
     const [isDebtLocked, setIsDebtLocked] = useState(false);
     const [showQrModal, setShowQrModal] = useState(false);
     const [settling, setSettling] = useState(false);
+    const [visibleCount, setVisibleCount] = useState(10);
 
-    const transactions = [
-        { title: 'Bốc xếp bàn ghế tiệc cưới', time: 'Hôm nay, 16:30', amount: '+350.000 đ', isPlus: true, commission: '-35.000 đ' },
-        { title: 'Dọn dẹp căn hộ 2PN', time: 'Hôm qua, 11:15', amount: '+200.000 đ', isPlus: true, commission: '-20.000 đ' },
-        { title: 'Nộp phí dịch vụ 10% qua VietQR', time: '2 ngày trước', amount: '-55.000 đ', isPlus: false, commission: null },
-    ];
+    const [transactions, setTransactions] = useState<Array<{
+        title: string;
+        time: string;
+        amount: string;
+        isPlus: boolean;
+        commission: string;
+        status: string;
+    }>>([]);
+
+    const loadWallet = () => {
+        JobFlashAPI.wallet
+            .getMyWallet()
+            .then((data) => {
+                if (!data) return;
+                const debt = Number(data.debtBalance || 0);
+                const limit = Number(data.debtLimit || 200000);
+                setDebtBalance(debt);
+                setDebtLimit(limit);
+                setDepositBalance(Number(data.depositBalance || 0));
+                setTotalEarnings(Number(data.totalEarnings || 0));
+                setCompletedJobsCount(Number(data.completedJobsCount || 0));
+                setIsDebtLocked(debt > limit || data.userStatus === 'DEBT_LOCKED');
+
+                if (Array.isArray(data.debtLogs)) {
+                    setTransactions(
+                        data.debtLogs.map((log: any) => ({
+                            title: log.job?.title || (language === 'vi' ? 'Ca làm việc hoàn thành' : 'Completed Gig'),
+                            time: new Date(log.createdAt).toLocaleString('vi-VN'),
+                            amount: `+${Number(log.jobTotalWage || 0).toLocaleString('vi-VN')} đ`,
+                            isPlus: log.status !== 'PAID',
+                            commission: `-${Number(log.commissionAmount || 0).toLocaleString('vi-VN')} đ`,
+                            status: log.status,
+                        }))
+                    );
+                }
+            })
+            .catch(() => {});
+    };
+
+    useEffect(() => {
+        loadWallet();
+    }, []);
 
     const handleConfirmPayment = async () => {
         setSettling(true);
         try {
             await JobFlashAPI.wallet.settleDebt(debtBalance);
-            setDebtBalance(0);
-            setIsDebtLocked(false);
             setShowQrModal(false);
+            loadWallet();
             Alert.alert(
                 t('common.success'),
                 language === 'vi' ? 'Hệ thống đã nhận thanh toán phí dịch vụ thành công!' : 'Fee payment confirmed successfully!'
             );
-        } catch (e) {
-            // Giả lập thành công khi offline
-            setDebtBalance(0);
-            setIsDebtLocked(false);
-            setShowQrModal(false);
+        } catch (e: any) {
             Alert.alert(
-                t('common.success'),
-                language === 'vi' ? 'Hệ thống đã mở khóa tài khoản thành công!' : 'Account unlocked successfully!'
+                t('common.error'),
+                e?.message || (language === 'vi' ? 'Không thể xác nhận thanh toán lúc này.' : 'Payment confirmation failed.')
             );
         } finally {
             setSettling(false);
@@ -157,16 +193,23 @@ export default function WorkerWalletScreen() {
                             ]}
                         >
                             <Text style={{ fontSize: 13, color: '#fce7f3', fontWeight: '600' }}>
-                                {language === 'vi' ? 'Tổng thu nhập từ ca làm việc' : 'Total Gig Earnings'}
+                                {language === 'vi'
+                                    ? `Tổng thu nhập (${completedJobsCount} ca hoàn thành)`
+                                    : `Total Earnings (${completedJobsCount} completed)`}
                             </Text>
                             <Text style={{ fontSize: 32, fontWeight: '800', color: '#ffffff', marginTop: 4 }}>
-                                1.450.000 {t('common.currency')}
+                                {totalEarnings.toLocaleString('vi-VN')} {t('common.currency')}
+                            </Text>
+                            <Text style={{ fontSize: 12, color: '#fce7f3', fontWeight: '700', marginTop: 4 }}>
+                                {language === 'vi'
+                                    ? `Số dư ví khả dụng (rút được): ${depositBalance.toLocaleString('vi-VN')} đ`
+                                    : `Withdrawable Wallet Balance: ${depositBalance.toLocaleString('vi-VN')} đ`}
                             </Text>
 
                             <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
                                 <TouchableOpacity
                                     activeOpacity={0.88}
-                                    onPress={() => Alert.alert(t('common.success'), language === 'vi' ? 'Tiền được người thuê thanh toán trực tiếp qua tiền mặt hoặc tài khoản của bạn.' : 'Clients pay you directly via cash or direct transfer.')}
+                                    onPress={() => router.push('/(shared)/payment-methods')}
                                     style={{
                                         flex: 1,
                                         paddingVertical: 12,
@@ -176,7 +219,24 @@ export default function WorkerWalletScreen() {
                                     }}
                                 >
                                     <Text style={{ color: colors.secondary, fontSize: 13, fontWeight: '700' }}>
-                                        {language === 'vi' ? 'Phương thức nhận tiền' : 'Payout Details'}
+                                        {language === 'vi' ? 'Ví & Tài khoản liên kết' : 'Wallet & Linked Accounts'}
+                                    </Text>
+                                </TouchableOpacity>
+                                <TouchableOpacity
+                                    activeOpacity={0.88}
+                                    onPress={() => router.push('/(shared)/history')}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 12,
+                                        borderRadius: 9999,
+                                        backgroundColor: 'rgba(255,255,255,0.2)',
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(255,255,255,0.4)',
+                                        alignItems: 'center',
+                                    }}
+                                >
+                                    <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>
+                                        {language === 'vi' ? 'Lịch sử ca làm' : 'Gig History'}
                                     </Text>
                                 </TouchableOpacity>
                             </View>
@@ -189,7 +249,25 @@ export default function WorkerWalletScreen() {
                             {language === 'vi' ? 'Lịch sử ca làm việc & Phí hoa hồng' : 'Job History & Service Fees'}
                         </Text>
                         <View style={{ gap: 10 }}>
-                            {transactions.map((item, idx) => (
+                            {transactions.length === 0 ? (
+                                <View
+                                    style={{
+                                        padding: 24,
+                                        borderRadius: 18,
+                                        backgroundColor: colors.surface,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                        alignItems: 'center',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center' }}>
+                                        {language === 'vi'
+                                            ? 'Chưa có giao dịch hoa hồng nào. Hoàn thành ca làm để xem chi tiết tại đây.'
+                                            : 'No commission transactions yet.'}
+                                    </Text>
+                                </View>
+                            ) : (
+                                transactions.slice(0, visibleCount).map((item, idx) => (
                                 <View
                                     key={idx}
                                     style={[
@@ -223,8 +301,8 @@ export default function WorkerWalletScreen() {
                                                 <ArrowUpRight size={18} color="#dc2626" />
                                             )}
                                         </View>
-                                        <View>
-                                            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>{item.title}</Text>
+                                        <View style={{ flex: 1, flexShrink: 1, paddingRight: 8 }}>
+                                            <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>{item.title}</Text>
                                             <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
                                                 {item.time} {item.commission ? `(Phí 10%: ${item.commission})` : ''}
                                             </Text>
@@ -235,12 +313,31 @@ export default function WorkerWalletScreen() {
                                             fontSize: 14,
                                             fontWeight: '800',
                                             color: item.isPlus ? '#16a34a' : '#dc2626',
+                                            flexShrink: 0,
                                         }}
                                     >
                                         {item.amount}
                                     </Text>
                                 </View>
-                            ))}
+                            )))}
+                            {transactions.length > visibleCount && (
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={() => setVisibleCount((prev) => prev + 10)}
+                                    style={{
+                                        paddingVertical: 12,
+                                        borderRadius: 14,
+                                        backgroundColor: colors.surface,
+                                        borderWidth: 1,
+                                        borderColor: colors.primary,
+                                        alignItems: 'center',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>
+                                        {language === 'vi' ? 'Xem thêm giao dịch' : 'Load More'}
+                                    </Text>
+                                </TouchableOpacity>
+                            )}
                         </View>
                     </View>
                 </ScrollView>

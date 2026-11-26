@@ -18,8 +18,8 @@
       "predictiveBackGestureEnabled": false
     },
     "web": {
-      "output": "server",
-      "favicon": "./assets/logo/logo.ico"
+      "output": "single",
+      "favicon": "./assets/logo/logo.png"
     },
     "plugins": [
       "expo-router",

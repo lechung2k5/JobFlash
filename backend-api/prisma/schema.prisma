@@ -61,16 +61,18 @@ model User {
   role         UserRole    @default(BOTH)
   activeRole   String      @default("worker") // "requester" hoặc "worker"
   avatarUrl    String?     // Ảnh đại diện lưu trữ trên Cloudinary
+  pushToken    String?     // Expo Push Token để nổ chuông khi tắt app
   status       UserStatus  @default(ACTIVE)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 
-  workerProfile WorkerProfile?
-  wallet        UserWallet?
-  debtLogs      DebtLog[]
-  createdJobs   Job[]           @relation("RequesterJobs")
-  assignments   JobAssignment[]
-  messages      Message[]
+  workerProfile  WorkerProfile?
+  wallet         UserWallet?
+  debtLogs       DebtLog[]
+  createdJobs    Job[]           @relation("RequesterJobs")
+  assignments    JobAssignment[]
+  messages       Message[]
+  supportTickets SupportTicket[]
 
   @@map("users")
 }
@@ -98,7 +100,21 @@ model WorkerProfile {
   
   // Kỹ năng & Kinh nghiệm
   skills                  String[]  @default([])
+  preferredCategories     String[]  @default([]) // Danh sách mã ngành nghề ưu tiên nhận việc
   experienceYears         Int       @default(0)
+  specialistBio           String?   // Mô tả tay nghề, đồ nghề (Bắt buộc khi chọn Chuyên môn)
+  specialistCertUrl       String?   // Ảnh chứng chỉ nghề / đồ nghề (Bắt buộc khi chọn Chuyên môn)
+
+  // Hồ sơ Lái xe & Phương tiện (Bắt buộc khi chọn ngành nghề Vận chuyển)
+  driverLicenseType       String?   // "A1", "A2", "B1", "B2", "C", "FC"
+  driverLicenseNumber     String?   // Số giấy phép lái xe
+  driverLicenseFrontUrl   String?   // Ảnh mặt trước bằng lái
+  driverLicenseBackUrl    String?   // Ảnh mặt sau bằng lái
+  vehiclePlateNumber      String?   // Biển số xe
+  vehicleType             String?   // Loại xe ("bike", "pickup", "van", "truck_small"...)
+  vehicleRegNumber        String?   // Số giấy đăng ký xe (cà vẹt) / Chủ xe
+  vehicleRegFrontUrl      String?   // Ảnh mặt trước cà vẹt xe
+  vehicleRegBackUrl       String?   // Ảnh mặt sau cà vẹt xe
   
   // Tài khoản ngân hàng nhận tiền
   bankName                String?
@@ -172,6 +188,8 @@ model Job {
   
   title            String
   category         String
+  description      String?         // Chi tiết công việc (điểm giao B, người nhận, loại xe, ghi chú...)
+  paymentMethod    String          @default("CASH") // "CASH", "WALLET", "CARD"
   workersNeeded    Int             @default(1)
   workersAccepted  Int             @default(0)
   
@@ -205,9 +223,11 @@ model JobAssignment {
   workerId      String
   worker        User             @relation(fields: [workerId], references: [id])
   
-  status        AssignmentStatus @default(ASSIGNED)
-  proofImageUrl String?          // Ảnh chụp bằng chứng nghiệm thu (Cloudinary)
-  completedAt   DateTime?
+  status         AssignmentStatus @default(ASSIGNED)
+  pickupImageUrl String?          // Ảnh nhận hàng tại Điểm A cho đơn vận chuyển (Cloudinary)
+  proofImageUrl  String?          // Ảnh chụp bằng chứng nghiệm thu (Cloudinary)
+  startedAt      DateTime?        // Mốc thời gian thợ bắt đầu thực hiện (IN_PROGRESS)
+  completedAt    DateTime?
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 
@@ -219,15 +239,54 @@ model JobAssignment {
 // 7. TIN NHẮN CHAT & ẢNH ĐA PHƯƠNG TIỆN (MESSAGES)
 // -----------------------------------------------------------------------------
 model Message {
-  id        String   @id @default(uuid())
-  jobId     String
-  job       Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
-  senderId  String
-  sender    User     @relation(fields: [senderId], references: [id])
-  
-  text      String?
-  imageUrl  String?  // Ảnh đính kèm lưu trên Cloudinary
-  createdAt DateTime @default(now())
+  id         String   @id @default(uuid())
+  jobId      String
+  job        Job      @relation(fields: [jobId], references: [id], onDelete: Cascade)
+  senderId   String
+  sender     User     @relation(fields: [senderId], references: [id])
+  receiverId String?
+
+  text       String?
+  imageUrl   String?  // Ảnh đính kèm lưu trên Cloudinary
+  createdAt  DateTime @default(now())
 
   @@map("messages")
+}
+
+// -----------------------------------------------------------------------------
+// 8. YÊU CẦU HỖ TRỢ / KHIẾU NẠI (SUPPORT TICKETS)
+// -----------------------------------------------------------------------------
+model SupportTicket {
+  id        String   @id @default(uuid())
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  subject   String
+  message   String
+  category  String   @default("GENERAL")
+  status    String   @default("OPEN") // "OPEN", "IN_PROGRESS", "RESOLVED"
+  adminNote String?
+  createdAt DateTime @default(now())
+  updatedAt DateTime @updatedAt
+
+  @@map("support_tickets")
+}
+
+// -----------------------------------------------------------------------------
+// 9. MÃ GIẢM GIÁ (VOUCHERS)
+// -----------------------------------------------------------------------------
+model Voucher {
+  id             String    @id @default(uuid())
+  code           String    @unique
+  title          String
+  discountType   String    @default("FIXED") // "FIXED" hoặc "PERCENT"
+  discountValue  Int
+  minOrderAmount Int       @default(0)
+  maxDiscount    Int?
+  maxUses        Int       @default(100)
+  usedCount      Int       @default(0)
+  isActive       Boolean   @default(true)
+  expiresAt      DateTime?
+  createdAt      DateTime  @default(now())
+
+  @@map("vouchers")
 }

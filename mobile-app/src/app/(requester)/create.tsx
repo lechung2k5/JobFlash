@@ -31,14 +31,14 @@ export default function CreateJobScreen() {
     const { t, language } = useI18n();
 
     const categories = [
-        { label: language === 'vi' ? 'Vận chuyển' : 'Delivery', icon: Truck },
-        { label: language === 'vi' ? 'Vệ sinh dọn dẹp' : 'Cleaning', icon: Sparkles },
-        { label: language === 'vi' ? 'Việc nặng' : 'Heavy Lifting', icon: Package },
-        { label: language === 'vi' ? 'Sửa chữa' : 'Repair', icon: Wrench },
-        { label: language === 'vi' ? 'Phục vụ' : 'Service', icon: Utensils },
-        { label: language === 'vi' ? 'Chăm sóc' : 'Care', icon: HeartHandshake },
-        { label: language === 'vi' ? 'Chuyên môn' : 'Professional', icon: Briefcase },
-        { label: language === 'vi' ? 'Khác' : 'Others', icon: LayoutGrid },
+        { id: 'van-chuyen', label: language === 'vi' ? 'Vận chuyển' : 'Delivery', icon: Truck },
+        { id: 've-sinh-don-dep', label: language === 'vi' ? 'Vệ sinh dọn dẹp' : 'Cleaning', icon: Sparkles },
+        { id: 'viec-nang', label: language === 'vi' ? 'Việc nặng' : 'Heavy Lifting', icon: Package },
+        { id: 'sua-chua', label: language === 'vi' ? 'Sửa chữa' : 'Repair', icon: Wrench },
+        { id: 'phuc-vu', label: language === 'vi' ? 'Phục vụ' : 'Service', icon: Utensils },
+        { id: 'cham-soc', label: language === 'vi' ? 'Chăm sóc' : 'Care', icon: HeartHandshake },
+        { id: 'chuyen-mon', label: language === 'vi' ? 'Chuyên môn' : 'Professional', icon: Briefcase },
+        { id: 'khac', label: language === 'vi' ? 'Khác' : 'Others', icon: LayoutGrid },
     ];
 
     const [title, setTitle] = useState('');
@@ -469,7 +469,22 @@ export default function CreateJobScreen() {
 
                     <TouchableOpacity
                         activeOpacity={0.88}
-                        onPress={() => router.push('/(requester)/radar')}
+                        onPress={() => {
+                            const cat = categories[selectedCat];
+                            router.push({
+                                pathname: '/(requester)/radar',
+                                params: {
+                                    address: location.trim() || 'Quận 1, TP. Hồ Chí Minh',
+                                    lat: String(selectedCoords?.lat || 10.7769),
+                                    lng: String(selectedCoords?.lng || 106.7009),
+                                    workersCount: String(workerCount),
+                                    category: cat.id,
+                                    isScanning: 'true',
+                                    totalPrice: String(totalEstimate),
+                                    jobNote: title.trim() || cat.label,
+                                },
+                            });
+                        }}
                         style={[
                             {
                                 width: '100%',

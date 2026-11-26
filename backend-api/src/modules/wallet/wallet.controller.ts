@@ -17,12 +17,15 @@ export class WalletController {
   }
 
   @Post('webhook/payment-settlement')
-  @ApiOperation({ summary: 'Webhook nhận thông báo chuyển khoản ngân hàng tự động mở khóa app' })
+  @ApiOperation({ summary: 'Webhook nhận thông báo chuyển khoản ngân hàng tự động nạp ví / mở khóa app' })
   async handlePaymentWebhook(
+    @Request() req: any,
     @Body('phone') phone: string,
     @Body('paidAmount') paidAmount: number,
+    @Body('content') content?: string,
   ) {
-    return this.walletService.handlePaymentWebhook(phone, paidAmount);
+    const secret = req.headers?.['x-webhook-secret'];
+    return this.walletService.handlePaymentWebhook(phone, Number(paidAmount), content, secret);
   }
 
   @Post('withdraw')
@@ -36,5 +39,17 @@ export class WalletController {
     @Body('pin') pin: string,
   ) {
     return this.walletService.withdraw(req.user.id, amount, methodTitle, pin);
+  }
+
+  @Post('deposit')
+  @ApiBearerAuth()
+  @UseGuards(AuthGuard('jwt'))
+  @ApiOperation({ summary: 'Nạp tiền vào ví JobFlash' })
+  async deposit(
+    @Request() req: any,
+    @Body('amount') amount: number,
+    @Body('methodTitle') methodTitle?: string,
+  ) {
+    return this.walletService.deposit(req.user.id, Number(amount), methodTitle);
   }
 }

@@ -111,7 +111,7 @@ export default function PaymentMethodsScreen() {
     const userId = currentUser?.id || 'guest_user';
 
     // State số dư ví và phương thức thanh toán
-    const [walletBalance, setWalletBalance] = useState<number>(500000);
+    const [walletBalance, setWalletBalance] = useState<number>(0);
     const [paymentMethods, setPaymentMethods] = useState<PaymentMethodItem[]>([]);
     const [isLoadingStorage, setIsLoadingStorage] = useState<boolean>(true);
 
@@ -161,11 +161,7 @@ export default function PaymentMethodsScreen() {
 
     // Lịch sử ví
     const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
-    const [walletHistory, setWalletHistory] = useState<Array<{ id: string; title: string; time: string; amount: string; isPlus: boolean }>>([
-        { id: '1', title: 'Nạp tiền ví JobFlash qua MoMo', time: 'Hôm nay, 14:20', amount: '+200.000 đ', isPlus: true },
-        { id: '2', title: 'Thanh toán tiền công việc dọn dẹp', time: 'Hôm qua, 18:05', amount: '-250.000 đ', isPlus: false },
-        { id: '3', title: 'Khuyến mãi nạp đầu JobFlash', time: '3 ngày trước', amount: '+50.000 đ', isPlus: true },
-    ]);
+    const [walletHistory, setWalletHistory] = useState<Array<{ id: string; title: string; time: string; amount: string; isPlus: boolean }>>([]);
 
     // Rút tiền từ ví JobFlash (Theo đặc tả BosungRutTien.md)
     const [showWithdrawModal, setShowWithdrawModal] = useState<boolean>(false);
@@ -191,10 +187,11 @@ export default function PaymentMethodsScreen() {
                 const balanceKey = `jobflash_wallet_balance_${userId}`;
                 const historyKey = `jobflash_wallet_history_${userId}`;
 
-                const [savedMethods, savedBalance, savedHistory] = await Promise.all([
+                const [savedMethods, savedBalance, savedHistory, walletApiRes] = await Promise.all([
                     AsyncStorage.getItem(storageKey),
                     AsyncStorage.getItem(balanceKey),
                     AsyncStorage.getItem(historyKey),
+                    JobFlashAPI.wallet.getMyWallet().catch(() => null),
                 ]);
 
                 if (isMounted) {
@@ -209,7 +206,10 @@ export default function PaymentMethodsScreen() {
                             }
                         } catch {}
                     }
-                    if (savedBalance) {
+                    if (walletApiRes && typeof walletApiRes.depositBalance === 'number') {
+                        setWalletBalance(walletApiRes.depositBalance);
+                        AsyncStorage.setItem(balanceKey, String(walletApiRes.depositBalance)).catch(() => {});
+                    } else if (savedBalance) {
                         const bal = parseInt(savedBalance, 10);
                         if (!isNaN(bal)) setWalletBalance(bal);
                     }
@@ -581,8 +581,14 @@ export default function PaymentMethodsScreen() {
 
         setIsToppingUp(true);
         try {
-            await new Promise((resolve) => setTimeout(resolve, 800));
-            const newBal = walletBalance + topUpAmount;
+            const res = await JobFlashAPI.wallet.deposit(
+                topUpAmount,
+                payingMethod?.title || 'Thẻ liên kết'
+            );
+            const newBal =
+                typeof res?.depositBalance === 'number'
+                    ? res.depositBalance
+                    : walletBalance + topUpAmount;
             await saveBalanceToStorage(newBal);
 
             // Thêm vào lịch sử
@@ -690,13 +696,16 @@ export default function PaymentMethodsScreen() {
 
         setIsWithdrawing(true);
         try {
-            await JobFlashAPI.wallet
-                .withdraw(withdrawAmountNum, currentMethod.title, pin)
-                .catch((err: any) => {
-                    console.log('[WalletWithdraw] Backend fallback:', err?.message);
-                });
+            const res = await JobFlashAPI.wallet.withdraw(
+                withdrawAmountNum,
+                currentMethod.title,
+                pin
+            );
 
-            const newBal = Math.max(0, walletBalance - withdrawAmountNum);
+            const newBal =
+                typeof res?.remainingBalance === 'number'
+                    ? res.remainingBalance
+                    : Math.max(0, walletBalance - withdrawAmountNum);
             await saveBalanceToStorage(newBal);
 
             const isEWallet =

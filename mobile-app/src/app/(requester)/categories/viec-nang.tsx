@@ -607,8 +607,8 @@ export default function ViecNangJobScreen() {
     // Tính toán chi phí
     const parsedHourlyWage = parseInt(hourlyWage.replace(/\D/g, ''), 10) || 0;
     const parsedFixedPrice = parseInt(fixedPrice.replace(/\D/g, ''), 10) || 0;
-    const beltsFee = needBelts ? 20000 : 0;
-    const trolleyFee = needTrolley ? 30000 : 0;
+    const beltsFee = needBelts ? 20000 * workersCount : 0;
+    const trolleyFee = needTrolley ? 30000 * workersCount : 0;
     const equipmentFee = beltsFee + trolleyFee;
 
     const baseWage =
@@ -763,13 +763,18 @@ export default function ViecNangJobScreen() {
             booking_time: currentBookingTime,
         };
 
-        try {
-            await JobFlashAPI.jobs.createJob(jobPayload).catch((err) => {
-                console.log('[ViecNang] Local fallback: job created', err?.message);
-            });
-        } catch {
-            // Tiếp tục
-        }
+        const toolsNeeded = [needBelts ? 'Dây đai nâng đồ' : '', needTrolley ? 'Xe đẩy hàng' : ''].filter(Boolean);
+        const taskLabels = selectedTasks.map((id) => WORK_TASKS.find((t) => t.id === id)?.label || id);
+        const fullJobNote = [
+            `Loại hàng: ${cargoObj?.label || 'Hàng hóa'}${weightObj?.label ? ` (${weightObj.label})` : ''}`,
+            `Địa hình: ${terrainObj?.label || 'Bằng phẳng'}${selectedTerrain === 'stairs' ? ` (${stairsFloors} tầng)` : ''}`,
+            taskLabels.length > 0 ? `Đầu việc: ${taskLabels.join(', ')}` : '',
+            customTaskNote.trim() ? `Mô tả thêm: ${customTaskNote.trim()}` : '',
+            toolsNeeded.length > 0 ? `Trang bị cần mang: ${toolsNeeded.join(', ')}` : 'Trang bị: Không yêu cầu đặc biệt',
+            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+            warehouseDetail.trim() ? `Chi tiết kho/bãi: ${warehouseDetail.trim()}` : '',
+            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+        ].filter(Boolean).join(' | ');
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
         const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
@@ -789,7 +794,7 @@ export default function ViecNangJobScreen() {
                 totalPrice: String(grandTotal),
                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                jobNote: specialNotes || customTaskNote || '',
+                jobNote: fullJobNote,
             },
         });
     };

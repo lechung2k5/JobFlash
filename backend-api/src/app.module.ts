@@ -7,6 +7,7 @@ import { JobsModule } from './modules/jobs/jobs.module.js';
 import { WalletModule } from './modules/wallet/wallet.module.js';
 import { RealtimeModule } from './modules/realtime/realtime.module.js';
 import { UploadModule } from './modules/upload/upload.module.js';
+import { AdminModule } from './modules/admin/admin.module.js';
 import { AppController } from './app.controller.js';
 import { AppService } from './app.service.js';
 
@@ -23,6 +24,7 @@ import { AppService } from './app.service.js';
     WalletModule,
     RealtimeModule,
     UploadModule,
+    AdminModule,
   ],
   controllers: [AppController],
   providers: [AppService],

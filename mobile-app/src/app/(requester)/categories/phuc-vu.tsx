@@ -714,13 +714,15 @@ export default function PhucVuJobScreen() {
             booking_time: currentBookingTime,
         };
 
-        try {
-            await JobFlashAPI.jobs.createJob(jobPayload).catch((err) => {
-                console.log('[PhucVu] Local fallback: job created', err?.message);
-            });
-        } catch {
-            // Tiếp tục
-        }
+        const fullJobNote = [
+            `Sự kiện: ${eventObj?.label || 'Phục vụ'}${scaleObj?.label ? ` (${scaleObj.label})` : ''}`,
+            jobPayload.selectedTaskLabels.length > 0 ? `Nhiệm vụ: ${jobPayload.selectedTaskLabels.join(', ')}` : '',
+            customTaskDetail.trim() ? `Mô tả thêm: ${customTaskDetail.trim()}` : '',
+            uniformObj?.label ? `Trang phục: ${uniformObj.label}` : '',
+            pricingMode === 'hourly' ? `Thời lượng: ${hours} giờ` : 'Hình thức: Trọn gói',
+            venueDetail.trim() ? `Chi tiết địa điểm: ${venueDetail.trim()}` : '',
+            specialNotes.trim() ? `Ghi chú: ${specialNotes.trim()}` : '',
+        ].filter(Boolean).join(' | ');
 
         // Chuyển thẳng giao diện sang màn hình Radar Tìm thợ
         const finalLat = coords?.lat || pickerCoords.lat || savedLocation.lat;
@@ -740,7 +742,7 @@ export default function PhucVuJobScreen() {
                 totalPrice: String(grandTotal),
                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
-                jobNote: specialNotes || customTaskDetail || '',
+                jobNote: fullJobNote,
             },
         });
     };

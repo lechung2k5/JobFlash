@@ -7,7 +7,8 @@ import {
     StyleSheet,
     TouchableOpacity,
     useWindowDimensions,
-    LogBox
+    LogBox,
+    Platform,
 } from 'react-native';
 import { StatusBar } from 'expo-status-bar';
 import { useRouter } from 'expo-router';
@@ -63,11 +64,17 @@ export default function SplashScreen() {
         });
     }, []);
 
-    // Nhận diện người mới tải app vs người đã đăng nhập
+    // Nhận diện người mới tải app vs người đã đăng nhập (đọc trực tiếp từ store đã hydrate)
     const handleAppRouting = async () => {
+        try {
+            await (useAuthStore as any).persist?.rehydrate?.();
+        } catch {}
+
+        const { token: latestToken, userRole: latestRole } = useAuthStore.getState();
+
         // 1. Trường hợp người mới tải app (chưa có token đăng nhập)
-        if (!token) {
-            if (!userRole) {
+        if (!latestToken) {
+            if (!latestRole) {
                 router.replace('/(auth)/role-select');
             } else {
                 router.replace('/(auth)/login');
@@ -80,7 +87,7 @@ export default function SplashScreen() {
             const freshUser = await JobFlashAPI.users.getMe();
             if (freshUser && freshUser.id) {
                 // Cập nhật thông tin mới nhất vào store
-                setAuth(token, freshUser);
+                setAuth(latestToken, freshUser);
 
                 // Kiểm tra hồ sơ cơ bản đã hoàn thiện chưa
                 const isBasicProfileComplete =
@@ -88,10 +95,12 @@ export default function SplashScreen() {
                     freshUser.fullName !== 'Người dùng mới' &&
                     freshUser.address;
 
-                const targetRole = freshUser.activeRole || userRole || 'requester';
-                const hasWorkerCCCD = Boolean(
-                    freshUser.workerProfile?.idCardFrontUrl && freshUser.workerProfile?.idCardBackUrl
-                );
+                const targetRole = freshUser.activeRole || latestRole || 'requester';
+                const hasWorkerCCCD =
+                    Platform.OS === 'web' ||
+                    Boolean(
+                        freshUser.workerProfile?.idCardFrontUrl && freshUser.workerProfile?.idCardBackUrl
+                    );
 
                 if (!isBasicProfileComplete) {
                     router.replace('/(auth)/profile-setup');

@@ -1,30 +1,66 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { UserStatus } from '@prisma/client';
+import { AssignmentStatus, DebtStatus, JobStatus, UserStatus } from '@prisma/client';
 
 @Injectable()
 export class WalletService {
   constructor(private readonly prisma: PrismaService) {}
 
-  // Lấy thông tin ví & trạng thái công nợ 10%
+  // Lấy thông tin ví, tổng thu nhập / chi tiêu & trạng thái công nợ 10%
   async getWalletInfo(userId: string) {
-    const wallet = await this.prisma.userWallet.findUnique({
-      where: { userId },
-      include: {
-        user: {
-          select: {
-            id: true,
-            phone: true,
-            fullName: true,
-            status: true,
+    const [wallet, debtLogs, completedAssignments, completedRequesterJobs] = await Promise.all([
+      this.prisma.userWallet.findUnique({
+        where: { userId },
+        include: {
+          user: {
+            select: {
+              id: true,
+              phone: true,
+              fullName: true,
+              status: true,
+            },
           },
         },
-      },
-    });
+      }),
+      this.prisma.debtLog.findMany({
+        where: { userId },
+        orderBy: { createdAt: 'desc' },
+        take: 30,
+        include: {
+          job: {
+            select: { id: true, title: true, category: true, address: true, totalWage: true },
+          },
+        },
+      }),
+      this.prisma.jobAssignment.findMany({
+        where: { workerId: userId, status: AssignmentStatus.COMPLETED },
+        include: { job: { select: { wagePerWorker: true } } },
+      }),
+      this.prisma.job.findMany({
+        where: { requesterId: userId, status: JobStatus.COMPLETED },
+        select: { totalWage: true },
+      }),
+    ]);
 
     if (!wallet) {
       throw new NotFoundException('Không tìm thấy ví của người dùng.');
     }
+
+    const totalEarnings = completedAssignments.reduce(
+      (sum, a) => sum + Number(a.job?.wagePerWorker || 0),
+      0,
+    );
+    const startOfToday = new Date();
+    startOfToday.setHours(0, 0, 0, 0);
+    const todayCompleted = completedAssignments.filter(
+      (a) => a.completedAt && new Date(a.completedAt) >= startOfToday,
+    );
+    const todayEarnings = todayCompleted.reduce(
+      (sum, a) => sum + Number(a.job?.wagePerWorker || 0),
+      0,
+    );
+    const todayCommission = Math.round(todayEarnings * 0.1);
+    const totalSpent = completedRequesterJobs.reduce((sum, j) => sum + Number(j.totalWage || 0), 0);
 
     const isLocked = wallet.user.status === UserStatus.DEBT_LOCKED;
     const debt = Number(wallet.debtBalance);
@@ -35,8 +71,17 @@ export class WalletService {
       debtBalance: debt,
       debtLimit: limit,
       debtDueDate: wallet.debtDueDate,
+      userStatus: wallet.user.status,
       isDebtLocked: isLocked,
       mustPayAmount: debt > 0 ? debt : 0,
+      totalEarnings,
+      completedJobsCount: completedAssignments.length,
+      todayEarnings,
+      todayJobsCount: todayCompleted.length,
+      todayCommission,
+      totalSpent,
+      requesterCompletedCount: completedRequesterJobs.length,
+      debtLogs,
       vietQrData: {
         bankName: process.env.BANK_NAME || 'MBBank',
         accountNo: process.env.BANK_ACCOUNT_NO || '0912345678',
@@ -47,9 +92,17 @@ export class WalletService {
     };
   }
 
-  // Xử lý Webhook thanh toán nộp nợ hoa hồng 10% (Tự động mở khóa App)
-  async handlePaymentWebhook(phone: string, paidAmount: number) {
-    const cleanPhone = phone.replace(/\s+/g, '');
+  // Xử lý Webhook thanh toán tự động (Nạp ví JOBFLASH NAP <SĐT> hoặc Nộp nợ hoa hồng 10%)
+  async handlePaymentWebhook(phone: string, paidAmount: number, content?: string, secret?: string) {
+    const expectedSecret = process.env.PAYMENT_WEBHOOK_SECRET;
+    if (expectedSecret && secret !== expectedSecret) {
+      throw new BadRequestException('Chữ ký Webhook không hợp lệ.');
+    }
+    if (!paidAmount || paidAmount <= 0) {
+      throw new BadRequestException('Số tiền thanh toán không hợp lệ.');
+    }
+
+    const cleanPhone = (phone || '').replace(/\s+/g, '');
     const user = await this.prisma.user.findUnique({
       where: { phone: cleanPhone },
       include: { wallet: true },
@@ -59,12 +112,25 @@ export class WalletService {
       throw new NotFoundException('Không tìm thấy thông tin tài khoản để đối soát.');
     }
 
+    const upperContent = (content || '').toUpperCase();
+    if (upperContent.includes('NAP')) {
+      const updated = await this.prisma.userWallet.update({
+        where: { userId: user.id },
+        data: { depositBalance: { increment: paidAmount } },
+      });
+      return {
+        success: true,
+        type: 'DEPOSIT',
+        message: `Đã nạp tự động ${paidAmount.toLocaleString('vi-VN')} đ vào Ví JobFlash.`,
+        depositBalance: Number(updated.depositBalance),
+      };
+    }
+
     const currentDebt = Number(user.wallet.debtBalance);
     const newDebt = Math.max(0, currentDebt - paidAmount);
     const debtLimit = Number(user.wallet.debtLimit);
 
     return this.prisma.$transaction(async (tx) => {
-      // Cập nhật lại số dư nợ
       await tx.userWallet.update({
         where: { userId: user.id },
         data: {
@@ -73,7 +139,13 @@ export class WalletService {
         },
       });
 
-      // Nếu đã thanh toán dưới hạn mức cho phép -> Tự động MỞ KHÓA TÀI KHOẢN
+      if (newDebt === 0) {
+        await tx.debtLog.updateMany({
+          where: { userId: user.id, status: DebtStatus.UNPAID },
+          data: { status: DebtStatus.PAID },
+        });
+      }
+
       let unlocked = false;
       if (newDebt <= debtLimit && user.status === UserStatus.DEBT_LOCKED) {
         await tx.user.update({
@@ -85,6 +157,7 @@ export class WalletService {
 
       return {
         success: true,
+        type: 'DEBT_SETTLEMENT',
         message: `Đã nộp thành công ${paidAmount.toLocaleString('vi-VN')} đ hoa hồng.`,
         remainingDebt: newDebt,
         appUnlocked: unlocked,
@@ -127,6 +200,27 @@ export class WalletService {
       remainingBalance: newDeposit,
       methodTitle,
       transactionId: `WD${Date.now()}`,
+    };
+  }
+
+  // Nạp tiền vào ví JobFlash
+  async deposit(userId: string, amount: number, methodTitle = 'Chuyển khoản ngân hàng') {
+    if (!amount || amount < 10000) {
+      throw new BadRequestException('Số tiền nạp tối thiểu là 10.000 đ.');
+    }
+
+    const wallet = await this.prisma.userWallet.upsert({
+      where: { userId },
+      create: { userId, depositBalance: amount },
+      update: { depositBalance: { increment: amount } },
+    });
+
+    return {
+      success: true,
+      message: `Đã nạp thành công ${amount.toLocaleString('vi-VN')} đ vào ví JobFlash.`,
+      depositBalance: Number(wallet.depositBalance),
+      methodTitle,
+      transactionId: `DP${Date.now()}`,
     };
   }
 }

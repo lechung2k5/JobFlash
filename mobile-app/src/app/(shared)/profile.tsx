@@ -1,5 +1,5 @@
 import React, { useEffect, useState } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert, ActivityIndicator, Modal, TextInput, Platform } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -30,7 +30,20 @@ import {
     Wallet,
     ScanLine,
     ArrowLeft,
+    Camera,
+    Lock,
+    Trash2,
+    X,
 } from 'lucide-react-native';
+
+const getImagePicker = () => {
+    try {
+        const pkg = 'expo-image-picker';
+        return require(pkg);
+    } catch {
+        return null;
+    }
+};
 import { useAuthStore } from '../../store/useAuthStore';
 import { JobFlashAPI } from '../../services/apiClient';
 import GlassBottomBar from '../../components/GlassBottomBar';
@@ -50,6 +63,18 @@ export default function ProfileScreen() {
     const { t, language, toggleLanguage } = useI18n();
 
     const [isRefreshing, setIsRefreshing] = useState(false);
+    const [uploadingAvatar, setUploadingAvatar] = useState(false);
+    const [showEditModal, setShowEditModal] = useState(false);
+    const [editName, setEditName] = useState('');
+    const [editEmail, setEditEmail] = useState('');
+    const [editAddress, setEditAddress] = useState('');
+    const [editGender, setEditGender] = useState<'MALE' | 'FEMALE' | 'OTHER'>('MALE');
+    const [editDob, setEditDob] = useState('');
+    const [savingProfile, setSavingProfile] = useState(false);
+    const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+    const [showPinModal, setShowPinModal] = useState(false);
+    const [newPin, setNewPin] = useState('');
+    const [confirmPin, setConfirmPin] = useState('');
 
     // Tự động đồng bộ dữ liệu mới nhất từ máy chủ khi vào màn hình
     useEffect(() => {
@@ -74,6 +99,143 @@ export default function ProfileScreen() {
             isMounted = false;
         };
     }, []);
+
+    const handlePickAvatar = () => {
+        const ImagePicker = getImagePicker();
+        if (!ImagePicker) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Thiết bị chưa hỗ trợ trình chọn ảnh.' : 'Image picker unavailable.');
+            return;
+        }
+        const uploadAvatarAsset = async (asset: any) => {
+            setUploadingAvatar(true);
+            try {
+                const fileData = asset.base64
+                    ? `data:${asset.mimeType || 'image/jpeg'};base64,${asset.base64}`
+                    : asset.uri;
+                const res = await JobFlashAPI.upload.uploadImage(fileData, 'jobflash/avatars');
+                const avatarUrl = res?.data?.url;
+                if (!avatarUrl) throw new Error('Upload failed');
+                const updatedUser = await JobFlashAPI.users.updateProfile({ avatarUrl });
+                if (token && updatedUser) setAuth(token, updatedUser);
+            } catch (err: any) {
+                Alert.alert(t('common.error'), err?.message || (language === 'vi' ? 'Không thể cập nhật ảnh đại diện.' : 'Failed to update avatar.'));
+            } finally {
+                setUploadingAvatar(false);
+            }
+        };
+
+        Alert.alert(
+            language === 'vi' ? 'Đổi ảnh đại diện' : 'Change Avatar',
+            language === 'vi' ? 'Chọn nguồn ảnh' : 'Choose photo source',
+            [
+                {
+                    text: language === 'vi' ? 'Chụp ảnh' : 'Camera',
+                    onPress: async () => {
+                        const { status } = await ImagePicker.requestCameraPermissionsAsync();
+                        if (status !== 'granted') return;
+                        const result = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.65, base64: true });
+                        if (!result.canceled && result.assets?.[0]) await uploadAvatarAsset(result.assets[0]);
+                    },
+                },
+                {
+                    text: language === 'vi' ? 'Thư viện ảnh' : 'Library',
+                    onPress: async () => {
+                        const { status } = await ImagePicker.requestMediaLibraryPermissionsAsync();
+                        if (status !== 'granted') return;
+                        const result = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.65, base64: true });
+                        if (!result.canceled && result.assets?.[0]) await uploadAvatarAsset(result.assets[0]);
+                    },
+                },
+                { text: t('common.cancel'), style: 'cancel' },
+            ]
+        );
+    };
+
+    const handleOpenEditProfile = () => {
+        setEditName(currentUser?.fullName && currentUser.fullName !== 'Người dùng mới' ? currentUser.fullName : '');
+        setEditEmail(currentUser?.email || '');
+        setEditAddress(currentUser?.address || currentUser?.workerProfile?.currentAddress || '');
+        const g = (currentUser?.gender || currentUser?.workerProfile?.gender || 'MALE').toUpperCase();
+        setEditGender(g === 'FEMALE' ? 'FEMALE' : g === 'OTHER' ? 'OTHER' : 'MALE');
+        const rawDob = currentUser?.dateOfBirth || currentUser?.workerProfile?.dateOfBirth;
+        setEditDob(rawDob ? formatDob(rawDob) : '');
+        setShowEditModal(true);
+    };
+
+    const handleSaveInlineProfile = async () => {
+        if (!editName.trim()) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Vui lòng nhập họ và tên.' : 'Please enter your name.');
+            return;
+        }
+        let isoDob: string | undefined;
+        if (editDob.trim()) {
+            const parts = editDob.trim().split('/');
+            if (parts.length === 3 && parts[0].length === 2 && parts[1].length === 2 && parts[2].length === 4) {
+                isoDob = `${parts[2]}-${parts[1]}-${parts[0]}`;
+            } else {
+                Alert.alert(t('common.error'), language === 'vi' ? 'Ngày sinh vui lòng nhập theo dạng DD/MM/YYYY.' : 'Use DD/MM/YYYY for DOB.');
+                return;
+            }
+        }
+        setSavingProfile(true);
+        try {
+            const updatedUser = await JobFlashAPI.users.updateProfile({
+                fullName: editName.trim(),
+                email: editEmail.trim() || undefined,
+                address: editAddress.trim() || undefined,
+                gender: editGender,
+                dateOfBirth: isoDob,
+            });
+            if (token && updatedUser) setAuth(token, updatedUser);
+            setShowEditModal(false);
+            Alert.alert(t('common.success'), language === 'vi' ? 'Đã cập nhật thông tin cá nhân!' : 'Profile updated!');
+        } catch (err: any) {
+            Alert.alert(t('common.error'), err?.message || (language === 'vi' ? 'Không thể lưu hồ sơ.' : 'Failed to save profile.'));
+        } finally {
+            setSavingProfile(false);
+        }
+    };
+
+    const handleSaveWalletPin = async () => {
+        if (!/^\d{6}$/.test(newPin) || newPin !== confirmPin) {
+            Alert.alert(
+                t('common.error'),
+                language === 'vi' ? 'Mã PIN phải gồm đúng 6 chữ số và trùng khớp nhau.' : 'PIN must be 6 digits and match.'
+            );
+            return;
+        }
+        const userId = currentUser?.id || 'default';
+        await AsyncStorage.setItem(`jobflash_wallet_pin_${userId}`, newPin);
+        setNewPin('');
+        setConfirmPin('');
+        setShowPinModal(false);
+        Alert.alert(t('common.success'), language === 'vi' ? 'Đã cập nhật mã PIN Ví 6 số!' : 'Wallet PIN updated!');
+    };
+
+    const handleDeleteAccount = () => {
+        Alert.alert(
+            language === 'vi' ? 'Xóa / Vô hiệu hóa tài khoản' : 'Delete Account',
+            language === 'vi'
+                ? 'Tài khoản sẽ bị vô hiệu hóa vĩnh viễn và bạn sẽ không thể đăng nhập lại. Bạn chắc chắn muốn tiếp tục?'
+                : 'Your account will be permanently deactivated. Are you sure?',
+            [
+                { text: t('common.cancel'), style: 'cancel' },
+                {
+                    text: language === 'vi' ? 'Xác nhận xóa' : 'Delete',
+                    style: 'destructive',
+                    onPress: async () => {
+                        try {
+                            await JobFlashAPI.users.deleteAccount();
+                            logout();
+                            router.replace('/(auth)/role-select');
+                        } catch (err: any) {
+                            Alert.alert(t('common.error'), err?.message || (language === 'vi' ? 'Không thể xóa tài khoản lúc này.' : 'Cannot delete account.'));
+                        }
+                    },
+                },
+            ]
+        );
+    };
 
     const isWorker = userRole === 'worker';
     const hasWorkerIdCard = Boolean(
@@ -243,25 +405,46 @@ export default function ProfileScreen() {
                             ]}
                         >
                             <View style={{ flexDirection: 'row', alignItems: 'center', gap: 16 }}>
-                                <LinearGradient
-                                    colors={isWorker ? gradients.worker : gradients.electric}
-                                    start={{ x: 0, y: 0 }}
-                                    end={{ x: 1, y: 1 }}
-                                    style={{ width: 72, height: 72, borderRadius: 36, padding: 2.5, justifyContent: 'center', alignItems: 'center' }}
-                                >
-                                    <View style={{ width: '100%', height: '100%', borderRadius: 34, backgroundColor: colors.surfaceContainer, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
-                                        {currentUser?.avatarUrl ? (
-                                            <Image
-                                                source={{ uri: currentUser.avatarUrl }}
-                                                style={{ width: '100%', height: '100%' }}
-                                                contentFit="cover"
-                                                transition={200}
-                                            />
-                                        ) : (
-                                            <User size={34} color={isWorker ? colors.secondary : colors.primary} />
-                                        )}
+                                <TouchableOpacity activeOpacity={0.85} onPress={handlePickAvatar} style={{ position: 'relative' }}>
+                                    <LinearGradient
+                                        colors={isWorker ? gradients.worker : gradients.electric}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 1 }}
+                                        style={{ width: 72, height: 72, borderRadius: 36, padding: 2.5, justifyContent: 'center', alignItems: 'center' }}
+                                    >
+                                        <View style={{ width: '100%', height: '100%', borderRadius: 34, backgroundColor: colors.surfaceContainer, overflow: 'hidden', alignItems: 'center', justifyContent: 'center' }}>
+                                            {uploadingAvatar ? (
+                                                <ActivityIndicator color={colors.primary} />
+                                            ) : currentUser?.avatarUrl ? (
+                                                <Image
+                                                    source={{ uri: currentUser.avatarUrl }}
+                                                    style={{ width: '100%', height: '100%' }}
+                                                    contentFit="cover"
+                                                    transition={200}
+                                                />
+                                            ) : (
+                                                <User size={34} color={isWorker ? colors.secondary : colors.primary} />
+                                            )}
+                                        </View>
+                                    </LinearGradient>
+                                    <View
+                                        style={{
+                                            position: 'absolute',
+                                            bottom: 0,
+                                            right: 0,
+                                            width: 24,
+                                            height: 24,
+                                            borderRadius: 12,
+                                            backgroundColor: colors.primary,
+                                            borderWidth: 2,
+                                            borderColor: colors.surface,
+                                            alignItems: 'center',
+                                            justifyContent: 'center',
+                                        }}
+                                    >
+                                        <Camera size={12} color="#ffffff" />
                                     </View>
-                                </LinearGradient>
+                                </TouchableOpacity>
 
                                 <View style={{ flex: 1 }}>
                                     <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
@@ -279,7 +462,9 @@ export default function ProfileScreen() {
                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8, marginTop: 6 }}>
                                         <View style={{ flexDirection: 'row', alignItems: 'center' }}>
                                             <Star size={13} color="#d97706" fill="#d97706" />
-                                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#d97706', marginLeft: 3 }}>5.0</Text>
+                                            <Text style={{ fontSize: 12, fontWeight: '800', color: '#d97706', marginLeft: 3 }}>
+                                                {Number(currentUser?.workerProfile?.ratingAvg || 5.0).toFixed(1)}
+                                            </Text>
                                         </View>
 
                                         <View
@@ -322,7 +507,7 @@ export default function ProfileScreen() {
                                 </Text>
                                 <TouchableOpacity
                                     activeOpacity={0.8}
-                                    onPress={() => router.push('/(auth)/profile-setup')}
+                                    onPress={handleOpenEditProfile}
                                     style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}
                                 >
                                     <Edit3 size={14} color={colors.primary} />
@@ -391,7 +576,8 @@ export default function ProfileScreen() {
                         </View>
                     </View>
 
-                    {/* KHỐI 2: TÌNH TRẠNG CĂN CƯỚC CÔNG DÂN (CCCD) */}
+                    {/* KHỐI 2: TÌNH TRẠNG CĂN CƯỚC CÔNG DÂN (CCCD) - Tạm ẩn trên Web */}
+                    {Platform.OS !== 'web' && (
                     <View style={{ paddingHorizontal: 16, marginBottom: 14 }}>
                         <View
                             style={[
@@ -451,22 +637,30 @@ export default function ProfileScreen() {
 
                                     {/* Ảnh CCCD 2 mặt thu nhỏ */}
                                     <View style={{ flexDirection: 'row', gap: 10 }}>
-                                        <View style={{ flex: 1, height: 90, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+                                        <TouchableOpacity
+                                            activeOpacity={0.85}
+                                            onPress={() => setZoomImageUrl(currentUser.workerProfile.idCardFrontUrl)}
+                                            style={{ flex: 1, height: 90, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
+                                        >
                                             <Image source={{ uri: currentUser.workerProfile.idCardFrontUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                                             <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 2, alignItems: 'center' }}>
                                                 <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>
-                                                    {language === 'vi' ? 'Mặt trước' : 'Front'}
+                                                    {language === 'vi' ? 'Mặt trước (Bấm xem)' : 'Front (Tap)'}
                                                 </Text>
                                             </View>
-                                        </View>
-                                        <View style={{ flex: 1, height: 90, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            activeOpacity={0.85}
+                                            onPress={() => setZoomImageUrl(currentUser.workerProfile.idCardBackUrl)}
+                                            style={{ flex: 1, height: 90, borderRadius: 12, overflow: 'hidden', borderWidth: 1, borderColor: colors.border }}
+                                        >
                                             <Image source={{ uri: currentUser.workerProfile.idCardBackUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
                                             <View style={{ position: 'absolute', bottom: 0, left: 0, right: 0, backgroundColor: 'rgba(0,0,0,0.6)', paddingVertical: 2, alignItems: 'center' }}>
                                                 <Text style={{ color: '#fff', fontSize: 10, fontWeight: '700' }}>
-                                                    {language === 'vi' ? 'Mặt sau' : 'Back'}
+                                                    {language === 'vi' ? 'Mặt sau (Bấm xem)' : 'Back (Tap)'}
                                                 </Text>
                                             </View>
-                                        </View>
+                                        </TouchableOpacity>
                                     </View>
 
                                     <TouchableOpacity
@@ -526,6 +720,7 @@ export default function ProfileScreen() {
                             )}
                         </View>
                     </View>
+                    )}
 
                     {/* KHỐI 3: VÍ DỊCH VỤ & THÔNG TIN TÀI KHOẢN (NẾU LÀ THỢ) */}
                     {isWorker && (
@@ -660,8 +855,14 @@ export default function ProfileScreen() {
                                         onPress={() => {
                                             if (item.label === t('profile.paymentAndWallet')) {
                                                 router.push('/(shared)/payment-methods');
-                                            } else {
-                                                Alert.alert(item.label, language === 'vi' ? 'Tính năng đang hoạt động bình thường.' : 'Feature is operational.');
+                                            } else if (item.label === t('profile.gigHistory')) {
+                                                router.push('/(shared)/history');
+                                            } else if (item.label === t('profile.notifications')) {
+                                                router.push('/(shared)/notifications');
+                                            } else if (item.label === t('profile.customerSupport')) {
+                                                router.push('/(shared)/support');
+                                            } else if (item.label === t('profile.termsAndPolicies')) {
+                                                router.push('/(shared)/legal');
                                             }
                                         }}
                                         style={[
@@ -689,8 +890,33 @@ export default function ProfileScreen() {
                         </View>
                     </View>
 
-                    {/* KHỐI 6: NÚT ĐĂNG XUẤT */}
-                    <View style={{ padding: 16, marginTop: 8 }}>
+                    {/* KHỐI 6: BẢO MẬT & ĐĂNG XUẤT */}
+                    <View style={{ padding: 16, marginTop: 8, gap: 10 }}>
+                        <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => setShowPinModal(true)}
+                            style={[
+                                {
+                                    width: '100%',
+                                    paddingVertical: 14,
+                                    borderRadius: 16,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                    alignItems: 'center',
+                                    backgroundColor: colors.surface,
+                                    flexDirection: 'row',
+                                    justifyContent: 'center',
+                                    gap: 8,
+                                },
+                                shadows.card,
+                            ]}
+                        >
+                            <Lock size={16} color={colors.primary} />
+                            <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
+                                {language === 'vi' ? 'Thiết lập / Đổi mã PIN Ví (6 số)' : 'Set / Change Wallet PIN'}
+                            </Text>
+                        </TouchableOpacity>
+
                         <TouchableOpacity
                             activeOpacity={0.85}
                             onPress={handleLogout}
@@ -715,8 +941,151 @@ export default function ProfileScreen() {
                                 {t('profile.logoutBtn')}
                             </Text>
                         </TouchableOpacity>
+
+                        <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={handleDeleteAccount}
+                            style={{ paddingVertical: 10, alignItems: 'center', flexDirection: 'row', justifyContent: 'center', gap: 6 }}
+                        >
+                            <Trash2 size={14} color={colors.textSecondary} />
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.textSecondary }}>
+                                {language === 'vi' ? 'Yêu cầu xóa tài khoản' : 'Request Account Deletion'}
+                            </Text>
+                        </TouchableOpacity>
                     </View>
                 </ScrollView>
+
+                {/* Modal Chỉnh sửa Thông tin cá nhân */}
+                <Modal visible={showEditModal} transparent animationType="slide" onRequestClose={() => setShowEditModal(false)}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'flex-end' }}>
+                        <View style={{ backgroundColor: colors.surface, borderTopLeftRadius: 28, borderTopRightRadius: 28, padding: 20, maxHeight: '85%', gap: 12 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Chỉnh sửa hồ sơ' : 'Edit Profile'}
+                                </Text>
+                                <TouchableOpacity onPress={() => setShowEditModal(false)}>
+                                    <X size={20} color={colors.text} />
+                                </TouchableOpacity>
+                            </View>
+                            <ScrollView style={{ flexGrow: 0, flexShrink: 1 }} showsVerticalScrollIndicator={false}>
+                                <View style={{ gap: 10, paddingBottom: 8 }}>
+                                    <TextInput
+                                        value={editName}
+                                        onChangeText={setEditName}
+                                        placeholder={language === 'vi' ? 'Họ và tên *' : 'Full Name *'}
+                                        placeholderTextColor={colors.placeholder}
+                                        style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 14 }}
+                                    />
+                                    <TextInput
+                                        value={editEmail}
+                                        onChangeText={setEditEmail}
+                                        keyboardType="email-address"
+                                        placeholder="Email"
+                                        placeholderTextColor={colors.placeholder}
+                                        style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 14 }}
+                                    />
+                                    <TextInput
+                                        value={editAddress}
+                                        onChangeText={setEditAddress}
+                                        placeholder={language === 'vi' ? 'Địa chỉ hiện tại' : 'Address'}
+                                        placeholderTextColor={colors.placeholder}
+                                        style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 14 }}
+                                    />
+                                    <TextInput
+                                        value={editDob}
+                                        onChangeText={setEditDob}
+                                        placeholder={language === 'vi' ? 'Ngày sinh (DD/MM/YYYY)' : 'DOB (DD/MM/YYYY)'}
+                                        placeholderTextColor={colors.placeholder}
+                                        style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 14 }}
+                                    />
+                                    <View style={{ flexDirection: 'row', gap: 8 }}>
+                                        {(['MALE', 'FEMALE', 'OTHER'] as const).map((g) => (
+                                            <TouchableOpacity
+                                                key={g}
+                                                onPress={() => setEditGender(g)}
+                                                style={{
+                                                    flex: 1,
+                                                    paddingVertical: 10,
+                                                    borderRadius: 12,
+                                                    backgroundColor: editGender === g ? colors.primary : colors.surfaceContainer,
+                                                    alignItems: 'center',
+                                                }}
+                                            >
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: editGender === g ? '#ffffff' : colors.text }}>
+                                                    {g === 'MALE' ? (language === 'vi' ? 'Nam' : 'Male') : g === 'FEMALE' ? (language === 'vi' ? 'Nữ' : 'Female') : (language === 'vi' ? 'Khác' : 'Other')}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        ))}
+                                    </View>
+                                </View>
+                            </ScrollView>
+                            <TouchableOpacity
+                                disabled={savingProfile}
+                                onPress={handleSaveInlineProfile}
+                                style={{ paddingVertical: 14, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center' }}
+                            >
+                                {savingProfile ? <ActivityIndicator color="#ffffff" /> : <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '800' }}>{language === 'vi' ? 'Lưu thay đổi' : 'Save Changes'}</Text>}
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </Modal>
+
+                {/* Modal Đổi mã PIN Ví */}
+                <Modal visible={showPinModal} transparent animationType="fade" onRequestClose={() => setShowPinModal(false)}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.6)', justifyContent: 'center', padding: 24 }}>
+                        <View style={{ backgroundColor: colors.surface, borderRadius: 24, padding: 20, gap: 12 }}>
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Mã PIN Ví (6 chữ số)' : 'Wallet 6-Digit PIN'}
+                                </Text>
+                                <TouchableOpacity onPress={() => setShowPinModal(false)}>
+                                    <X size={20} color={colors.text} />
+                                </TouchableOpacity>
+                            </View>
+                            <TextInput
+                                value={newPin}
+                                onChangeText={setNewPin}
+                                keyboardType="number-pad"
+                                maxLength={6}
+                                secureTextEntry
+                                placeholder={language === 'vi' ? 'Nhập mã PIN mới (6 số)' : 'New 6-digit PIN'}
+                                placeholderTextColor={colors.placeholder}
+                                style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 15, letterSpacing: 4 }}
+                            />
+                            <TextInput
+                                value={confirmPin}
+                                onChangeText={setConfirmPin}
+                                keyboardType="number-pad"
+                                maxLength={6}
+                                secureTextEntry
+                                placeholder={language === 'vi' ? 'Xác nhận lại mã PIN' : 'Confirm PIN'}
+                                placeholderTextColor={colors.placeholder}
+                                style={{ padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, color: colors.text, fontSize: 15, letterSpacing: 4 }}
+                            />
+                            <TouchableOpacity
+                                onPress={handleSaveWalletPin}
+                                style={{ paddingVertical: 13, borderRadius: 14, backgroundColor: colors.primary, alignItems: 'center' }}
+                            >
+                                <Text style={{ color: '#ffffff', fontSize: 14, fontWeight: '800' }}>{language === 'vi' ? 'Lưu mã PIN' : 'Save PIN'}</Text>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </Modal>
+
+                {/* Modal Phóng to ảnh CCCD */}
+                <Modal visible={!!zoomImageUrl} transparent animationType="fade" onRequestClose={() => setZoomImageUrl(null)}>
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0,0,0,0.9)', justifyContent: 'center', padding: 20 }}>
+                        <TouchableOpacity
+                            onPress={() => setZoomImageUrl(null)}
+                            style={{ alignSelf: 'flex-end', marginBottom: 12, width: 38, height: 38, borderRadius: 19, backgroundColor: 'rgba(255,255,255,0.2)', alignItems: 'center', justifyContent: 'center' }}
+                        >
+                            <X size={20} color="#ffffff" />
+                        </TouchableOpacity>
+                        {!!zoomImageUrl && (
+                            <Image source={{ uri: zoomImageUrl }} style={{ width: '100%', height: 320, borderRadius: 16 }} contentFit="contain" />
+                        )}
+                    </View>
+                </Modal>
 
                 {/* THANH MENU CỐ ĐỊNH Ở DƯỚI: ĐẦY ĐỦ ICON VÀ TEXT */}
                 <GlassBottomBar />

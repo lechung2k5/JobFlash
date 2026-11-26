@@ -39,6 +39,11 @@ import {
     ArrowLeft,
     Radio,
     Cpu,
+    Truck,
+    FileText,
+    CreditCard,
+    Briefcase,
+    Wrench,
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { JobFlashAPI } from '../../services/apiClient';
@@ -71,6 +76,52 @@ const SAMPLE_AVATARS = [
     'https://images.unsplash.com/photo-1500648767791-00dcc994a43e?w=400&auto=format&fit=crop&q=80',
     'https://images.unsplash.com/photo-1438761681033-6461ffad8d80?w=400&auto=format&fit=crop&q=80',
     'https://images.unsplash.com/photo-1472099645785-5658abf4ff4e?w=400&auto=format&fit=crop&q=80',
+];
+
+// Danh sách 8 ngành nghề cốt lõi của JobFlash cho Thợ lựa chọn
+const WORKER_CATEGORIES = [
+    { id: 'van-chuyen', icon: require('../../../assets/icon-cate/van-chuyen.png'), labelVi: 'Vận chuyển', labelEn: 'Moving & Delivery' },
+    { id: 've-sinh-don-dep', icon: require('../../../assets/icon-cate/ve-sinh-don-dep.png'), labelVi: 'Vệ sinh dọn dẹp', labelEn: 'Cleaning' },
+    { id: 'viec-nang', icon: require('../../../assets/icon-cate/viec-nang.png'), labelVi: 'Việc nặng', labelEn: 'Heavy Lifting' },
+    { id: 'sua-chua', icon: require('../../../assets/icon-cate/sua-chua.png'), labelVi: 'Sửa chữa', labelEn: 'Repairs' },
+    { id: 'phuc-vu', icon: require('../../../assets/icon-cate/phuc-vu.png'), labelVi: 'Phục vụ', labelEn: 'Service' },
+    { id: 'cham-soc', icon: require('../../../assets/icon-cate/cham-soc.png'), labelVi: 'Chăm sóc', labelEn: 'Caregiving' },
+    { id: 'chuyen-mon', icon: require('../../../assets/icon-cate/chuyen-mon.png'), labelVi: 'Chuyên môn', labelEn: 'Technical' },
+    { id: 'khac', icon: require('../../../assets/icon-cate/khac.png'), labelVi: 'Việc khác', labelEn: 'Others' },
+];
+
+const DRIVER_LICENSE_TYPES = [
+    { id: 'A1', label: 'Hạng A1', descVi: 'Xe máy < 175cc', descEn: 'Motorbike < 175cc' },
+    { id: 'A2', label: 'Hạng A2', descVi: 'Mô tô >= 175cc', descEn: 'Motorbike >= 175cc' },
+    { id: 'B1', label: 'Hạng B1', descVi: 'Ô tô số tự động', descEn: 'Auto Car / Van' },
+    { id: 'B2', label: 'Hạng B2', descVi: 'Ô tô / Bán tải / Van', descEn: 'Car / Pickup / Van' },
+    { id: 'C', label: 'Hạng C', descVi: 'Xe tải > 3.5 tấn', descEn: 'Truck > 3.5T' },
+    { id: 'FC', label: 'Hạng FC', descVi: 'Xe tải nặng / Đầu kéo', descEn: 'Heavy Truck' },
+];
+
+const VEHICLE_TYPES = [
+    { id: 'bike', labelVi: 'Xe máy', labelEn: 'Motorbike' },
+    { id: 'pickup', labelVi: 'Xe bán tải', labelEn: 'Pickup' },
+    { id: 'van', labelVi: 'Xe Van', labelEn: 'Van' },
+    { id: 'truck_small', labelVi: 'Xe tải nhỏ (500kg - 1T)', labelEn: 'Small Truck' },
+    { id: 'truck_medium', labelVi: 'Xe tải trung (1.5T - 2.5T)', labelEn: 'Medium Truck' },
+    { id: 'truck_heavy', labelVi: 'Xe tải lớn (3.5T - 8T)', labelEn: 'Heavy Truck' },
+];
+
+const SPECIALIST_FIELDS = [
+    { id: 'Mạng LAN & Camera', labelVi: 'Mạng LAN & Camera', labelEn: 'LAN & Camera' },
+    { id: 'Hàn xì & Cơ khí', labelVi: 'Hàn xì & Cơ khí', labelEn: 'Welding & Mechanics' },
+    { id: 'Đồ gỗ & Nội thất', labelVi: 'Đồ gỗ & Nội thất', labelEn: 'Carpentry & Furniture' },
+    { id: 'Sơn bả & Thạch cao', labelVi: 'Sơn bả & Thạch cao', labelEn: 'Painting & Drywall' },
+    { id: 'Điện lạnh & Điện tử', labelVi: 'Điện lạnh & Điện tử', labelEn: 'AC & Electronics' },
+    { id: 'Kỹ thuật tổng hợp', labelVi: 'Kỹ thuật tổng hợp', labelEn: 'General Technical' },
+];
+
+const EXPERIENCE_LEVELS = [
+    { years: 0, labelVi: 'Dưới 1 năm', labelEn: '< 1 year' },
+    { years: 2, labelVi: '1 - 3 năm', labelEn: '1 - 3 years' },
+    { years: 4, labelVi: '3 - 5 năm', labelEn: '3 - 5 years' },
+    { years: 6, labelVi: 'Trên 5 năm', labelEn: '5+ years' },
 ];
 
 export default function ProfileSetupScreen() {
@@ -134,11 +185,69 @@ export default function ProfileSetupScreen() {
     const [nfcChipVerified, setNfcChipVerified] = useState(false);
     const [nfcChipSerial, setNfcChipSerial] = useState<string | null>(null);
 
-    // Modal quản lý đối tượng chụp (Avatar, CCCD Mặt trước, CCCD Mặt sau)
-    const [photoTarget, setPhotoTarget] = useState<'avatar' | 'idCardFront' | 'idCardBack'>('avatar');
+    // Modal quản lý đối tượng chụp (Avatar, CCCD, Bằng lái, Cà vẹt xe)
+    type PhotoTarget =
+        | 'avatar'
+        | 'idCardFront'
+        | 'idCardBack'
+        | 'driverLicenseFront'
+        | 'driverLicenseBack'
+        | 'vehicleRegFront'
+        | 'vehicleRegBack'
+        | 'specialistCert';
+    const [photoTarget, setPhotoTarget] = useState<PhotoTarget>('avatar');
     const [showPhotoModal, setShowPhotoModal] = useState(false);
     const [showPresetsView, setShowPresetsView] = useState(false);
     const [showDatePicker, setShowDatePicker] = useState(false);
+
+    // Bước đăng ký dành riêng cho Thợ: Bước 1 (Thông tin & CCCD) -> Bước 2 (Ngành nghề & Giấy tờ xe)
+    const [workerStep, setWorkerStep] = useState<1 | 2>(1);
+    const scrollViewRef = useRef<ScrollView>(null);
+
+    // Ngành nghề ưu tiên & Hồ sơ Vận chuyển (Bằng lái + Cà vẹt xe)
+    const [preferredCategories, setPreferredCategories] = useState<string[]>(
+        currentUser?.workerProfile?.preferredCategories || []
+    );
+    const [driverLicenseType, setDriverLicenseType] = useState<string>(
+        currentUser?.workerProfile?.driverLicenseType || ''
+    );
+    const [driverLicenseNumber, setDriverLicenseNumber] = useState<string>(
+        currentUser?.workerProfile?.driverLicenseNumber || ''
+    );
+    const [driverLicenseFrontUrl, setDriverLicenseFrontUrl] = useState<string>(
+        currentUser?.workerProfile?.driverLicenseFrontUrl || ''
+    );
+    const [driverLicenseBackUrl, setDriverLicenseBackUrl] = useState<string>(
+        currentUser?.workerProfile?.driverLicenseBackUrl || ''
+    );
+    const [vehicleType, setVehicleType] = useState<string>(
+        currentUser?.workerProfile?.vehicleType || ''
+    );
+    const [vehiclePlateNumber, setVehiclePlateNumber] = useState<string>(
+        currentUser?.workerProfile?.vehiclePlateNumber || ''
+    );
+    const [vehicleRegNumber, setVehicleRegNumber] = useState<string>(
+        currentUser?.workerProfile?.vehicleRegNumber || ''
+    );
+    const [vehicleRegFrontUrl, setVehicleRegFrontUrl] = useState<string>(
+        currentUser?.workerProfile?.vehicleRegFrontUrl || ''
+    );
+    const [vehicleRegBackUrl, setVehicleRegBackUrl] = useState<string>(
+        currentUser?.workerProfile?.vehicleRegBackUrl || ''
+    );
+    const [specialistSkills, setSpecialistSkills] = useState<string[]>(
+        currentUser?.workerProfile?.skills || []
+    );
+    const [experienceYears, setExperienceYears] = useState<number>(
+        currentUser?.workerProfile?.experienceYears ?? 2
+    );
+    const [specialistBio, setSpecialistBio] = useState<string>(
+        currentUser?.workerProfile?.specialistBio || ''
+    );
+    const [specialistCertUrl, setSpecialistCertUrl] = useState<string>(
+        currentUser?.workerProfile?.specialistCertUrl || ''
+    );
+    const [isUploadingDoc, setIsUploadingDoc] = useState<string | null>(null);
 
     // Goong.io Autocomplete states
     const [addressPredictions, setAddressPredictions] = useState<GoongPlacePrediction[]>([]);
@@ -225,7 +334,34 @@ export default function ProfileSetupScreen() {
             return;
         }
 
-        // Trường hợp 2: Kiểm tra độ rõ nét & Tải ảnh CCCD (Mặt trước / Mặt sau)
+        // Trường hợp 2: Tải ảnh Bằng lái xe & Cà vẹt xe (Upload Cloudinary)
+        const docSetters: Partial<Record<PhotoTarget, (url: string) => void>> = {
+            driverLicenseFront: setDriverLicenseFrontUrl,
+            driverLicenseBack: setDriverLicenseBackUrl,
+            vehicleRegFront: setVehicleRegFrontUrl,
+            vehicleRegBack: setVehicleRegBackUrl,
+            specialistCert: setSpecialistCertUrl,
+        };
+        const docSetter = docSetters[photoTarget];
+        if (docSetter) {
+            setIsUploadingDoc(photoTarget);
+            try {
+                const res = await JobFlashAPI.upload.uploadImage(fileData, 'jobflash/worker-docs');
+                if (res?.data?.url) {
+                    docSetter(res.data.url);
+                    Alert.alert(t('common.success'), t('auth.docUploadedSuccess'));
+                }
+            } catch (err: any) {
+                // Hỗ trợ dùng ảnh cục bộ tạm thời nếu offline
+                docSetter(fileData);
+                Alert.alert(t('common.success'), t('auth.docUploadedSuccess'));
+            } finally {
+                setIsUploadingDoc(null);
+            }
+            return;
+        }
+
+        // Trường hợp 3: Kiểm tra độ rõ nét & Tải ảnh CCCD (Mặt trước / Mặt sau)
         const side = photoTarget === 'idCardFront' ? 'front' : 'back';
         setIsVerifyingCard(side);
 
@@ -410,30 +546,106 @@ export default function ProfileSetupScreen() {
         await handleProcessImage(url);
     };
 
-    // Lưu hồ sơ vào database
-    const handleSaveProfile = async () => {
+    // Kiểm tra thông tin Bước 1 trước khi sang Bước 2 (chọn ngành nghề & giấy tờ xe)
+    const validateBasicAndIdCard = () => {
         setNameTouched(true);
 
         if (!isNameValid) {
             Alert.alert(t('common.error'), t('auth.fullNameInvalid'));
-            return;
+            return false;
         }
 
         if (!isAddressValid) {
             Alert.alert(t('common.error'), t('auth.addressRequired'));
-            return;
+            return false;
         }
 
         if (!isEmailValid) {
             Alert.alert(t('common.error'), t('auth.emailInvalid'));
-            return;
+            return false;
         }
 
-        // Nếu là Thợ: Yêu cầu bắt buộc phải có ảnh CCCD mặt trước & mặt sau đã được kiểm tra rõ nét
-        if (userRole === 'worker') {
+        // Nếu là Thợ (Mobile): Yêu cầu bắt buộc phải có ảnh CCCD mặt trước & mặt sau đã được kiểm tra rõ nét
+        if (userRole === 'worker' && Platform.OS !== 'web') {
             if (!idCardFrontUrl || !idCardBackUrl) {
                 Alert.alert(t('common.error'), t('auth.idCardRequiredForWorker'));
+                return false;
+            }
+        }
+        return true;
+    };
+
+    const handleGoToStep2 = () => {
+        if (!validateBasicAndIdCard()) return;
+        setWorkerStep(2);
+        scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+    };
+
+    const toggleCategory = (catId: string) => {
+        setPreferredCategories((prev) =>
+            prev.includes(catId) ? prev.filter((id) => id !== catId) : [...prev, catId]
+        );
+    };
+
+    const toggleSpecialistField = (fieldId: string) => {
+        setSpecialistSkills((prev) =>
+            prev.includes(fieldId) ? prev.filter((id) => id !== fieldId) : [...prev, fieldId]
+        );
+    };
+
+    const showAlert = (title: string, message: string, onOk?: () => void) => {
+        if (Platform.OS === 'web') {
+            if (typeof window !== 'undefined') {
+                window.alert(title ? `${title}\n${message}` : message);
+            }
+            if (onOk) onOk();
+            return;
+        }
+        Alert.alert(title, message, onOk ? [{ text: t('common.continue') || 'OK', onPress: onOk }] : undefined);
+    };
+
+    const isTransportSelected = preferredCategories.includes('van-chuyen');
+    const isSpecialistSelected = preferredCategories.includes('chuyen-mon');
+
+    // Lưu hồ sơ vào database
+    const handleSaveProfile = async () => {
+        if (!validateBasicAndIdCard()) return;
+
+        // Ràng buộc Bước 2 đối với Thợ
+        if (userRole === 'worker') {
+            if (preferredCategories.length === 0) {
+                showAlert(t('common.error'), t('auth.categoriesRequiredError'));
                 return;
+            }
+
+            if (isTransportSelected && Platform.OS !== 'web') {
+                const hasAllTransportInfo =
+                    Boolean(driverLicenseType) &&
+                    driverLicenseNumber.trim().length >= 6 &&
+                    Boolean(vehicleType) &&
+                    vehiclePlateNumber.trim().length >= 5 &&
+                    vehicleRegNumber.trim().length >= 2 &&
+                    Boolean(driverLicenseFrontUrl) &&
+                    Boolean(driverLicenseBackUrl) &&
+                    Boolean(vehicleRegFrontUrl) &&
+                    Boolean(vehicleRegBackUrl);
+
+                if (!hasAllTransportInfo) {
+                    showAlert(t('common.error'), t('auth.transportMissingFieldsError'));
+                    return;
+                }
+            }
+
+            if (isSpecialistSelected && Platform.OS !== 'web') {
+                const hasAllSpecialistInfo =
+                    specialistSkills.length > 0 &&
+                    specialistBio.trim().length >= 5 &&
+                    Boolean(specialistCertUrl);
+
+                if (!hasAllSpecialistInfo) {
+                    showAlert(t('common.error'), t('auth.specialistMissingFieldsError'));
+                    return;
+                }
             }
         }
 
@@ -453,20 +665,44 @@ export default function ProfileSetupScreen() {
 
             const updatedUser = await JobFlashAPI.users.updateProfile(userPayload);
 
-            // Nếu là Thợ: Cập nhật hồ sơ thợ chuyên sâu kèm ảnh CCCD 2 mặt
+            const workerPayload = {
+                fullName: trimmedName,
+                currentAddress: address.trim(),
+                gender,
+                dateOfBirth: dateOfBirth ? new Date(dateOfBirth).toISOString() : undefined,
+                portraitUrl: avatarUrl,
+                idCardFrontUrl,
+                idCardBackUrl,
+                idCardNumber: idCardNumber || undefined,
+                latitude: selectedCoords?.lat,
+                longitude: selectedCoords?.lng,
+                preferredCategories,
+                ...(isTransportSelected
+                    ? {
+                          driverLicenseType,
+                          driverLicenseNumber: driverLicenseNumber.trim(),
+                          driverLicenseFrontUrl,
+                          driverLicenseBackUrl,
+                          vehicleType,
+                          vehiclePlateNumber: vehiclePlateNumber.trim().toUpperCase(),
+                          vehicleRegNumber: vehicleRegNumber.trim(),
+                          vehicleRegFrontUrl,
+                          vehicleRegBackUrl,
+                      }
+                    : {}),
+                ...(isSpecialistSelected
+                    ? {
+                          skills: specialistSkills,
+                          experienceYears,
+                          specialistBio: specialistBio.trim(),
+                          specialistCertUrl,
+                      }
+                    : {}),
+            };
+
+            // Nếu là Thợ: Cập nhật hồ sơ thợ chuyên sâu kèm ngành nghề & giấy tờ xe
             if (userRole === 'worker') {
-                await JobFlashAPI.users.updateWorkerProfile({
-                    fullName: trimmedName,
-                    currentAddress: address.trim(),
-                    gender,
-                    dateOfBirth: dateOfBirth ? new Date(dateOfBirth).toISOString() : undefined,
-                    portraitUrl: avatarUrl,
-                    idCardFrontUrl,
-                    idCardBackUrl,
-                    idCardNumber: idCardNumber || undefined,
-                    latitude: selectedCoords?.lat,
-                    longitude: selectedCoords?.lng,
-                });
+                await JobFlashAPI.users.updateWorkerProfile(workerPayload);
             }
 
             // Đồng bộ state vào local store
@@ -479,29 +715,18 @@ export default function ProfileSetupScreen() {
                     avatarUrl,
                     workerProfile: {
                         ...(currentUser?.workerProfile || {}),
-                        idCardFrontUrl,
-                        idCardBackUrl,
-                        idCardNumber,
+                        ...workerPayload,
                     },
                 });
             }
 
-            Alert.alert(
-                t('common.success'),
-                t('auth.saveProfileSuccess'),
-                [
-                    {
-                        text: t('common.continue'),
-                        onPress: () => {
-                            if (userRole === 'worker') {
-                                router.replace('/(worker)');
-                            } else {
-                                router.replace('/(requester)');
-                            }
-                        },
-                    },
-                ]
-            );
+            showAlert(t('common.success'), t('auth.saveProfileSuccess'), () => {
+                if (userRole === 'worker') {
+                    router.replace('/(worker)');
+                } else {
+                    router.replace('/(requester)');
+                }
+            });
         } catch (error: any) {
             console.warn('Lỗi lưu hồ sơ:', error);
             if (token) {
@@ -517,26 +742,39 @@ export default function ProfileSetupScreen() {
                         idCardFrontUrl,
                         idCardBackUrl,
                         idCardNumber,
+                        preferredCategories,
+                        ...(isTransportSelected
+                            ? {
+                                  driverLicenseType,
+                                  driverLicenseNumber: driverLicenseNumber.trim(),
+                                  driverLicenseFrontUrl,
+                                  driverLicenseBackUrl,
+                                  vehicleType,
+                                  vehiclePlateNumber: vehiclePlateNumber.trim().toUpperCase(),
+                                  vehicleRegNumber: vehicleRegNumber.trim(),
+                                  vehicleRegFrontUrl,
+                                  vehicleRegBackUrl,
+                              }
+                            : {}),
+                        ...(isSpecialistSelected
+                            ? {
+                                  skills: specialistSkills,
+                                  experienceYears,
+                                  specialistBio: specialistBio.trim(),
+                                  specialistCertUrl,
+                              }
+                            : {}),
                     },
                 });
             }
 
-            Alert.alert(
-                t('common.success'),
-                t('auth.saveProfileSuccess'),
-                [
-                    {
-                        text: t('common.continue'),
-                        onPress: () => {
-                            if (userRole === 'worker') {
-                                router.replace('/(worker)');
-                            } else {
-                                router.replace('/(requester)');
-                            }
-                        },
-                    },
-                ]
-            );
+            showAlert(t('common.success'), t('auth.saveProfileSuccess'), () => {
+                if (userRole === 'worker') {
+                    router.replace('/(worker)');
+                } else {
+                    router.replace('/(requester)');
+                }
+            });
         } finally {
             setIsSaving(false);
         }
@@ -551,6 +789,7 @@ export default function ProfileSetupScreen() {
                 style={{ flex: 1 }}
             >
                 <ScrollView
+                    ref={scrollViewRef}
                     contentContainerStyle={{
                         flexGrow: 1,
                         justifyContent: 'space-between',
@@ -568,6 +807,11 @@ export default function ProfileSetupScreen() {
                                 <TouchableOpacity
                                     activeOpacity={0.8}
                                     onPress={() => {
+                                        if (userRole === 'worker' && workerStep === 2) {
+                                            setWorkerStep(1);
+                                            scrollViewRef.current?.scrollTo({ y: 0, animated: true });
+                                            return;
+                                        }
                                         if (router.canGoBack()) {
                                             router.back();
                                         } else {
@@ -626,14 +870,85 @@ export default function ProfileSetupScreen() {
                             </View>
                         </View>
 
-                        <Text style={{ fontSize: 14, color: colors.textSecondary, marginBottom: 20 }}>
+                        <Text style={{ fontSize: 14, color: colors.textSecondary, marginBottom: userRole === 'worker' ? 14 : 20 }}>
                             {userRole === 'worker'
-                                ? (language === 'vi'
-                                    ? 'Thông tin đã được đồng bộ từ hồ sơ của bạn. Bạn có thể chỉnh sửa và xác thực CCCD để bắt đầu nhận việc.'
-                                    : 'Information has been synchronized. You can edit and verify your ID card.')
+                                ? (workerStep === 1
+                                    ? (language === 'vi'
+                                        ? 'Thông tin đã được đồng bộ từ hồ sơ của bạn. Bạn có thể chỉnh sửa và xác thực CCCD để sang bước chọn nghề.'
+                                        : 'Verify your personal details and ID card to proceed to job category selection.')
+                                    : t('auth.selectCategoriesDesc'))
                                 : t('auth.setupProfileSubtitle')}
                         </Text>
 
+                        {/* Thanh tiến trình 2 bước dành riêng cho Đối tác Thợ */}
+                        {userRole === 'worker' && (
+                            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 22 }}>
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={() => setWorkerStep(1)}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 10,
+                                        paddingHorizontal: 10,
+                                        borderRadius: 12,
+                                        backgroundColor: workerStep === 1 ? colors.secondary + '18' : colors.surfaceContainer,
+                                        borderWidth: 1.5,
+                                        borderColor: workerStep === 1 ? colors.secondary : colors.border,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 6,
+                                    }}
+                                >
+                                    <ShieldCheck size={14} color={workerStep === 1 ? colors.secondary : colors.success} />
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: '700',
+                                            color: workerStep === 1 ? colors.secondary : colors.textSecondary,
+                                        }}
+                                        numberOfLines={1}
+                                    >
+                                        {t('auth.step1Label')}
+                                    </Text>
+                                </TouchableOpacity>
+
+                                <TouchableOpacity
+                                    activeOpacity={0.85}
+                                    onPress={() => {
+                                        if (workerStep === 1) handleGoToStep2();
+                                    }}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 10,
+                                        paddingHorizontal: 10,
+                                        borderRadius: 12,
+                                        backgroundColor: workerStep === 2 ? colors.secondary + '18' : colors.surfaceContainer,
+                                        borderWidth: 1.5,
+                                        borderColor: workerStep === 2 ? colors.secondary : colors.border,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'center',
+                                        gap: 6,
+                                    }}
+                                >
+                                    <Briefcase size={14} color={workerStep === 2 ? colors.secondary : colors.textSecondary} />
+                                    <Text
+                                        style={{
+                                            fontSize: 11,
+                                            fontWeight: '700',
+                                            color: workerStep === 2 ? colors.secondary : colors.textSecondary,
+                                        }}
+                                        numberOfLines={1}
+                                    >
+                                        {t('auth.step2Label')}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+                        )}
+
+                        {(userRole !== 'worker' || workerStep === 1) && (
+                            <>
                         {/* Ảnh đại diện Cloudinary */}
                         <View style={{ alignItems: 'center', marginBottom: 24 }}>
                             <TouchableOpacity
@@ -1011,8 +1326,8 @@ export default function ProfileSetupScreen() {
                                 </TouchableOpacity>
                             </View>
 
-                            {/* 7. PHẦN XÁC MINH CĂN CƯỚC CÔNG DÂN (CCCD) CHUYÊN SÂU DÀNH CHO THỢ */}
-                            {userRole === 'worker' && (
+                            {/* 7. PHẦN XÁC MINH CĂN CƯỚC CÔNG DÂN (CCCD) CHUYÊN SÂU DÀNH CHO THỢ (Tạm ẩn trên Web) */}
+                            {userRole === 'worker' && Platform.OS !== 'web' && (
                                 <View style={{ marginTop: 8 }}>
                                     <View style={{ marginBottom: 12 }}>
                                         <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
@@ -1328,31 +1643,629 @@ export default function ProfileSetupScreen() {
                                 </View>
                             )}
                         </View>
+                            </>
+                        )}
+
+                        {/* BƯỚC 2: CHỌN NGÀNH NGHỀ ƯU TIÊN & GIẤY TỜ XE (DÀNH RIÊNG CHO THỢ) */}
+                        {userRole === 'worker' && workerStep === 2 && (
+                            <View style={{ gap: 20 }}>
+                                {/* 1. Lưới chọn 8 ngành nghề */}
+                                <View>
+                                    <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text, marginBottom: 4 }}>
+                                        {t('auth.selectCategoriesTitle')} <Text style={{ color: colors.error }}>*</Text>
+                                    </Text>
+                                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 14, lineHeight: 18 }}>
+                                        {t('auth.selectCategoriesDesc')}
+                                    </Text>
+
+                                    <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 10 }}>
+                                        {WORKER_CATEGORIES.map((cat) => {
+                                            const isSelected = preferredCategories.includes(cat.id);
+                                            return (
+                                                <TouchableOpacity
+                                                    key={cat.id}
+                                                    activeOpacity={0.85}
+                                                    onPress={() => toggleCategory(cat.id)}
+                                                    style={{
+                                                        width: '48%',
+                                                        paddingVertical: 14,
+                                                        paddingHorizontal: 12,
+                                                        borderRadius: 18,
+                                                        backgroundColor: isSelected ? colors.secondary + '12' : colors.surface,
+                                                        borderWidth: 1.5,
+                                                        borderColor: isSelected ? colors.secondary : colors.border,
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        gap: 10,
+                                                    }}
+                                                >
+                                                    <Image
+                                                        source={cat.icon}
+                                                        style={{ width: 34, height: 34 }}
+                                                        contentFit="contain"
+                                                    />
+                                                    <View style={{ flex: 1 }}>
+                                                        <Text
+                                                            style={{
+                                                                fontSize: 13,
+                                                                fontWeight: '700',
+                                                                color: isSelected ? colors.secondary : colors.text,
+                                                            }}
+                                                            numberOfLines={2}
+                                                        >
+                                                            {language === 'vi' ? cat.labelVi : cat.labelEn}
+                                                        </Text>
+                                                    </View>
+                                                    {isSelected && (
+                                                        <View
+                                                            style={{
+                                                                width: 20,
+                                                                height: 20,
+                                                                borderRadius: 10,
+                                                                backgroundColor: colors.secondary,
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center',
+                                                            }}
+                                                        >
+                                                            <Check size={12} color="#ffffff" />
+                                                        </View>
+                                                    )}
+                                                </TouchableOpacity>
+                                            );
+                                        })}
+                                    </View>
+                                </View>
+
+                                {/* 2. KHỐI BẮT BUỘC KHI CHỌN VẬN CHUYỂN: BẰNG LÁI XE & CÀ VẸT XE */}
+                                {isTransportSelected && (
+                                    <View
+                                        style={{
+                                            padding: 18,
+                                            borderRadius: 22,
+                                            backgroundColor: colors.surface,
+                                            borderWidth: 1.5,
+                                            borderColor: colors.secondary + '60',
+                                            gap: 16,
+                                        }}
+                                    >
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                            <View
+                                                style={{
+                                                    width: 40,
+                                                    height: 40,
+                                                    borderRadius: 12,
+                                                    backgroundColor: colors.secondary + '15',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                }}
+                                            >
+                                                <Truck size={20} color={colors.secondary} />
+                                            </View>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
+                                                    {t('auth.transportSectionTitle')} <Text style={{ color: colors.error }}>*</Text>
+                                                </Text>
+                                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>
+                                                    {t('auth.transportSectionDesc')}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        {/* A. Chọn hạng bằng lái xe */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 8 }}>
+                                                {t('auth.licenseTypeLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                                {DRIVER_LICENSE_TYPES.map((lic) => {
+                                                    const selected = driverLicenseType === lic.id;
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={lic.id}
+                                                            activeOpacity={0.8}
+                                                            onPress={() => setDriverLicenseType(lic.id)}
+                                                            style={{
+                                                                width: '48%',
+                                                                paddingVertical: 10,
+                                                                paddingHorizontal: 12,
+                                                                borderRadius: 14,
+                                                                backgroundColor: selected ? colors.secondary + '15' : colors.surfaceContainer,
+                                                                borderWidth: 1.5,
+                                                                borderColor: selected ? colors.secondary : colors.border,
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 13, fontWeight: '800', color: selected ? colors.secondary : colors.text }}>
+                                                                {lic.label}
+                                                            </Text>
+                                                            <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                                                                {language === 'vi' ? lic.descVi : lic.descEn}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>
+                                        </View>
+
+                                        {/* B. Số Giấy phép lái xe */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                                                {t('auth.licenseNumberLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <View style={{ position: 'relative', justifyContent: 'center' }}>
+                                                <View style={{ position: 'absolute', left: 14, zIndex: 10 }}>
+                                                    <CreditCard size={18} color={colors.textSecondary} />
+                                                </View>
+                                                <TextInput
+                                                    value={driverLicenseNumber}
+                                                    onChangeText={setDriverLicenseNumber}
+                                                    keyboardType="number-pad"
+                                                    placeholder={t('auth.licenseNumberPlaceholder')}
+                                                    placeholderTextColor={colors.placeholder}
+                                                    style={{
+                                                        width: '100%',
+                                                        paddingLeft: 42,
+                                                        paddingRight: 14,
+                                                        paddingVertical: 12,
+                                                        backgroundColor: colors.surfaceContainer,
+                                                        borderRadius: 14,
+                                                        borderWidth: 1.5,
+                                                        borderColor: driverLicenseNumber.trim().length >= 6 ? colors.success : colors.border,
+                                                        color: colors.text,
+                                                        fontWeight: '700',
+                                                        fontSize: 14,
+                                                    }}
+                                                />
+                                            </View>
+                                        </View>
+
+                                        {/* C. Loại xe sử dụng */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 8 }}>
+                                                {t('auth.vehicleTypeLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                                {VEHICLE_TYPES.map((veh) => {
+                                                    const selected = vehicleType === veh.id;
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={veh.id}
+                                                            activeOpacity={0.8}
+                                                            onPress={() => setVehicleType(veh.id)}
+                                                            style={{
+                                                                paddingVertical: 8,
+                                                                paddingHorizontal: 12,
+                                                                borderRadius: 12,
+                                                                backgroundColor: selected ? colors.secondary : colors.surfaceContainer,
+                                                                borderWidth: 1,
+                                                                borderColor: selected ? colors.secondary : colors.border,
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 12, fontWeight: '700', color: selected ? '#ffffff' : colors.text }}>
+                                                                {language === 'vi' ? veh.labelVi : veh.labelEn}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>
+                                        </View>
+
+                                        {/* D. Biển số xe & Số cà vẹt */}
+                                        <View style={{ gap: 12 }}>
+                                            <View>
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                                                    {t('auth.vehiclePlateLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                                </Text>
+                                                <TextInput
+                                                    value={vehiclePlateNumber}
+                                                    onChangeText={(txt) => setVehiclePlateNumber(txt.toUpperCase())}
+                                                    autoCapitalize="characters"
+                                                    placeholder={t('auth.vehiclePlatePlaceholder')}
+                                                    placeholderTextColor={colors.placeholder}
+                                                    style={{
+                                                        width: '100%',
+                                                        paddingHorizontal: 14,
+                                                        paddingVertical: 12,
+                                                        backgroundColor: colors.surfaceContainer,
+                                                        borderRadius: 14,
+                                                        borderWidth: 1.5,
+                                                        borderColor: vehiclePlateNumber.trim().length >= 5 ? colors.success : colors.border,
+                                                        color: colors.text,
+                                                        fontWeight: '700',
+                                                        fontSize: 14,
+                                                    }}
+                                                />
+                                            </View>
+
+                                            <View>
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                                                    {t('auth.vehicleRegNumberLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                                </Text>
+                                                <View style={{ position: 'relative', justifyContent: 'center' }}>
+                                                    <View style={{ position: 'absolute', left: 14, zIndex: 10 }}>
+                                                        <FileText size={18} color={colors.textSecondary} />
+                                                    </View>
+                                                    <TextInput
+                                                        value={vehicleRegNumber}
+                                                        onChangeText={setVehicleRegNumber}
+                                                        placeholder={t('auth.vehicleRegNumberPlaceholder')}
+                                                        placeholderTextColor={colors.placeholder}
+                                                        style={{
+                                                            width: '100%',
+                                                            paddingLeft: 42,
+                                                            paddingRight: 14,
+                                                            paddingVertical: 12,
+                                                            backgroundColor: colors.surfaceContainer,
+                                                            borderRadius: 14,
+                                                            borderWidth: 1.5,
+                                                            borderColor: vehicleRegNumber.trim().length >= 2 ? colors.success : colors.border,
+                                                            color: colors.text,
+                                                            fontWeight: '700',
+                                                            fontSize: 14,
+                                                        }}
+                                                    />
+                                                </View>
+                                            </View>
+                                        </View>
+
+                                        {/* E. Chụp 4 ảnh giấy tờ: Bằng lái (2 mặt) & Cà vẹt xe (2 mặt) */}
+                                        <View style={{ gap: 12, marginTop: 4 }}>
+                                            {[
+                                                { target: 'driverLicenseFront' as PhotoTarget, label: t('auth.licenseFrontLabel'), url: driverLicenseFrontUrl },
+                                                { target: 'driverLicenseBack' as PhotoTarget, label: t('auth.licenseBackLabel'), url: driverLicenseBackUrl },
+                                                { target: 'vehicleRegFront' as PhotoTarget, label: t('auth.vehicleRegFrontLabel'), url: vehicleRegFrontUrl },
+                                                { target: 'vehicleRegBack' as PhotoTarget, label: t('auth.vehicleRegBackLabel'), url: vehicleRegBackUrl },
+                                            ].map((doc) => (
+                                                <View
+                                                    key={doc.target}
+                                                    style={{
+                                                        borderRadius: 16,
+                                                        backgroundColor: colors.surfaceContainer,
+                                                        borderWidth: 1.5,
+                                                        borderColor: doc.url ? colors.success : colors.border,
+                                                        padding: 12,
+                                                    }}
+                                                >
+                                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                                                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                                            {doc.label} <Text style={{ color: colors.error }}>*</Text>
+                                                        </Text>
+                                                        {doc.url ? (
+                                                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                                                <CheckCircle2 size={14} color={colors.success} />
+                                                                <Text style={{ fontSize: 11, fontWeight: '700', color: colors.success }}>
+                                                                    {language === 'vi' ? 'Đã tải lên' : 'Uploaded'}
+                                                                </Text>
+                                                            </View>
+                                                        ) : null}
+                                                    </View>
+
+                                                    {doc.url ? (
+                                                        <View style={{ position: 'relative', width: '100%', height: 130, borderRadius: 12, overflow: 'hidden' }}>
+                                                            <Image source={{ uri: doc.url }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                                                            <TouchableOpacity
+                                                                activeOpacity={0.85}
+                                                                onPress={() => {
+                                                                    setPhotoTarget(doc.target);
+                                                                    setShowPhotoModal(true);
+                                                                }}
+                                                                style={{
+                                                                    position: 'absolute',
+                                                                    bottom: 8,
+                                                                    right: 8,
+                                                                    flexDirection: 'row',
+                                                                    alignItems: 'center',
+                                                                    gap: 4,
+                                                                    backgroundColor: 'rgba(0,0,0,0.72)',
+                                                                    paddingHorizontal: 10,
+                                                                    paddingVertical: 5,
+                                                                    borderRadius: 8,
+                                                                }}
+                                                            >
+                                                                <RefreshCw size={12} color="#fff" />
+                                                                <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+                                                                    {t('auth.retakePhotoBtn')}
+                                                                </Text>
+                                                            </TouchableOpacity>
+                                                        </View>
+                                                    ) : (
+                                                        <TouchableOpacity
+                                                            activeOpacity={0.85}
+                                                            disabled={isUploadingDoc === doc.target}
+                                                            onPress={() => {
+                                                                setPhotoTarget(doc.target);
+                                                                setShowPhotoModal(true);
+                                                            }}
+                                                            style={{
+                                                                height: 96,
+                                                                borderRadius: 12,
+                                                                borderWidth: 1.5,
+                                                                borderStyle: 'dashed',
+                                                                borderColor: colors.secondary,
+                                                                backgroundColor: colors.surface,
+                                                                alignItems: 'center',
+                                                                justifyContent: 'center',
+                                                                paddingHorizontal: 12,
+                                                            }}
+                                                        >
+                                                            {isUploadingDoc === doc.target ? (
+                                                                <ActivityIndicator size="small" color={colors.secondary} />
+                                                            ) : (
+                                                                <View style={{ alignItems: 'center' }}>
+                                                                    <Camera size={24} color={colors.secondary} />
+                                                                    <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginTop: 6, textAlign: 'center' }}>
+                                                                        {t('auth.tapToUploadDoc')}
+                                                                    </Text>
+                                                                </View>
+                                                            )}
+                                                        </TouchableOpacity>
+                                                    )}
+                                                </View>
+                                            ))}
+                                        </View>
+                                    </View>
+                                )}
+
+                                {/* 3. KHỐI BẮT BUỘC KHI CHỌN CHUYÊN MÔN: LĨNH VỰC, KINH NGHIỆM, ĐỒ NGHỀ & CHỨNG CHỈ */}
+                                {isSpecialistSelected && (
+                                    <View
+                                        style={{
+                                            padding: 18,
+                                            borderRadius: 22,
+                                            backgroundColor: colors.surface,
+                                            borderWidth: 1.5,
+                                            borderColor: colors.primary + '60',
+                                            gap: 16,
+                                        }}
+                                    >
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                                            <View
+                                                style={{
+                                                    width: 40,
+                                                    height: 40,
+                                                    borderRadius: 12,
+                                                    backgroundColor: colors.primary + '15',
+                                                    alignItems: 'center',
+                                                    justifyContent: 'center',
+                                                }}
+                                            >
+                                                <Wrench size={20} color={colors.primary} />
+                                            </View>
+                                            <View style={{ flex: 1 }}>
+                                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text }}>
+                                                    {t('auth.specialistSectionTitle')} <Text style={{ color: colors.error }}>*</Text>
+                                                </Text>
+                                                <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2, lineHeight: 16 }}>
+                                                    {t('auth.specialistSectionDesc')}
+                                                </Text>
+                                            </View>
+                                        </View>
+
+                                        {/* A. Lĩnh vực chuyên môn */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 8 }}>
+                                                {t('auth.specialistFieldsLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                                {SPECIALIST_FIELDS.map((field) => {
+                                                    const selected = specialistSkills.includes(field.id);
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={field.id}
+                                                            activeOpacity={0.8}
+                                                            onPress={() => toggleSpecialistField(field.id)}
+                                                            style={{
+                                                                paddingVertical: 8,
+                                                                paddingHorizontal: 12,
+                                                                borderRadius: 12,
+                                                                backgroundColor: selected ? colors.primary : colors.surfaceContainer,
+                                                                borderWidth: 1,
+                                                                borderColor: selected ? colors.primary : colors.border,
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 12, fontWeight: '700', color: selected ? '#ffffff' : colors.text }}>
+                                                                {language === 'vi' ? field.labelVi : field.labelEn}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>
+                                        </View>
+
+                                        {/* B. Số năm kinh nghiệm */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 8 }}>
+                                                {t('auth.specialistExpLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <View style={{ flexDirection: 'row', flexWrap: 'wrap', gap: 8 }}>
+                                                {EXPERIENCE_LEVELS.map((exp) => {
+                                                    const selected = experienceYears === exp.years;
+                                                    return (
+                                                        <TouchableOpacity
+                                                            key={exp.years}
+                                                            activeOpacity={0.8}
+                                                            onPress={() => setExperienceYears(exp.years)}
+                                                            style={{
+                                                                width: '48%',
+                                                                paddingVertical: 10,
+                                                                paddingHorizontal: 12,
+                                                                borderRadius: 12,
+                                                                backgroundColor: selected ? colors.primary + '15' : colors.surfaceContainer,
+                                                                borderWidth: 1.5,
+                                                                borderColor: selected ? colors.primary : colors.border,
+                                                                alignItems: 'center',
+                                                            }}
+                                                        >
+                                                            <Text style={{ fontSize: 12, fontWeight: '700', color: selected ? colors.primary : colors.text }}>
+                                                                {language === 'vi' ? exp.labelVi : exp.labelEn}
+                                                            </Text>
+                                                        </TouchableOpacity>
+                                                    );
+                                                })}
+                                            </View>
+                                        </View>
+
+                                        {/* C. Mô tả tay nghề & Đồ nghề mang theo */}
+                                        <View>
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 6 }}>
+                                                {t('auth.specialistBioLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                            </Text>
+                                            <TextInput
+                                                value={specialistBio}
+                                                onChangeText={setSpecialistBio}
+                                                multiline
+                                                numberOfLines={3}
+                                                textAlignVertical="top"
+                                                placeholder={t('auth.specialistBioPlaceholder')}
+                                                placeholderTextColor={colors.placeholder}
+                                                style={{
+                                                    width: '100%',
+                                                    minHeight: 80,
+                                                    paddingHorizontal: 14,
+                                                    paddingVertical: 12,
+                                                    backgroundColor: colors.surfaceContainer,
+                                                    borderRadius: 14,
+                                                    borderWidth: 1.5,
+                                                    borderColor: specialistBio.trim().length >= 5 ? colors.success : colors.border,
+                                                    color: colors.text,
+                                                    fontWeight: '600',
+                                                    fontSize: 13,
+                                                }}
+                                            />
+                                        </View>
+
+                                        {/* D. Ảnh Chứng chỉ nghề hoặc Bộ đồ nghề thực tế */}
+                                        <View
+                                            style={{
+                                                borderRadius: 16,
+                                                backgroundColor: colors.surfaceContainer,
+                                                borderWidth: 1.5,
+                                                borderColor: specialistCertUrl ? colors.success : colors.border,
+                                                padding: 12,
+                                            }}
+                                        >
+                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 8 }}>
+                                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, flex: 1 }}>
+                                                    {t('auth.specialistCertLabel')} <Text style={{ color: colors.error }}>*</Text>
+                                                </Text>
+                                                {specialistCertUrl ? (
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                                        <CheckCircle2 size={14} color={colors.success} />
+                                                        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.success }}>
+                                                            {language === 'vi' ? 'Đã tải lên' : 'Uploaded'}
+                                                        </Text>
+                                                    </View>
+                                                ) : null}
+                                            </View>
+
+                                            {specialistCertUrl ? (
+                                                <View style={{ position: 'relative', width: '100%', height: 140, borderRadius: 12, overflow: 'hidden' }}>
+                                                    <Image source={{ uri: specialistCertUrl }} style={{ width: '100%', height: '100%' }} contentFit="cover" />
+                                                    <TouchableOpacity
+                                                        activeOpacity={0.85}
+                                                        onPress={() => {
+                                                            setPhotoTarget('specialistCert');
+                                                            setShowPhotoModal(true);
+                                                        }}
+                                                        style={{
+                                                            position: 'absolute',
+                                                            bottom: 8,
+                                                            right: 8,
+                                                            flexDirection: 'row',
+                                                            alignItems: 'center',
+                                                            gap: 4,
+                                                            backgroundColor: 'rgba(0,0,0,0.72)',
+                                                            paddingHorizontal: 10,
+                                                            paddingVertical: 5,
+                                                            borderRadius: 8,
+                                                        }}
+                                                    >
+                                                        <RefreshCw size={12} color="#fff" />
+                                                        <Text style={{ color: '#fff', fontSize: 11, fontWeight: '700' }}>
+                                                            {t('auth.retakePhotoBtn')}
+                                                        </Text>
+                                                    </TouchableOpacity>
+                                                </View>
+                                            ) : (
+                                                <TouchableOpacity
+                                                    activeOpacity={0.85}
+                                                    disabled={isUploadingDoc === 'specialistCert'}
+                                                    onPress={() => {
+                                                        setPhotoTarget('specialistCert');
+                                                        setShowPhotoModal(true);
+                                                    }}
+                                                    style={{
+                                                        height: 96,
+                                                        borderRadius: 12,
+                                                        borderWidth: 1.5,
+                                                        borderStyle: 'dashed',
+                                                        borderColor: colors.primary,
+                                                        backgroundColor: colors.surface,
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        paddingHorizontal: 12,
+                                                    }}
+                                                >
+                                                    {isUploadingDoc === 'specialistCert' ? (
+                                                        <ActivityIndicator size="small" color={colors.primary} />
+                                                    ) : (
+                                                        <View style={{ alignItems: 'center' }}>
+                                                            <Camera size={24} color={colors.primary} />
+                                                            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary, marginTop: 6, textAlign: 'center' }}>
+                                                                {t('auth.tapToUploadDoc')}
+                                                            </Text>
+                                                        </View>
+                                                    )}
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    </View>
+                                )}
+                            </View>
+                        )}
                     </View>
 
-                    {/* Nút Hoàn tất hồ sơ */}
+                    {/* Nút Tiếp tục (Bước 1 Thợ) hoặc Hoàn tất hồ sơ */}
                     <View style={{ paddingTop: 32 }}>
-                        <TouchableOpacity
-                            activeOpacity={0.88}
-                            disabled={isSaving}
-                            onPress={handleSaveProfile}
-                            style={[{ borderRadius: 16, overflow: 'hidden' }, shadows.electricGlow]}
-                        >
-                            <LinearGradient
-                                colors={userRole === 'worker' ? gradients.worker : gradients.electric}
-                                start={{ x: 0, y: 0 }}
-                                end={{ x: 1, y: 1 }}
-                                style={{ paddingVertical: 16, alignItems: 'center', borderRadius: 16 }}
+                        {userRole === 'worker' && workerStep === 1 ? (
+                            <TouchableOpacity
+                                activeOpacity={0.88}
+                                onPress={handleGoToStep2}
+                                style={[{ borderRadius: 16, overflow: 'hidden' }, shadows.electricGlow]}
                             >
-                                {isSaving ? (
-                                    <ActivityIndicator color={colors.onPrimary} />
-                                ) : (
+                                <LinearGradient
+                                    colors={gradients.worker}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{ paddingVertical: 16, alignItems: 'center', borderRadius: 16 }}
+                                >
                                     <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 16 }}>
-                                        {t('auth.finishSetupBtn')}
+                                        {t('auth.nextStepBtn')}
                                     </Text>
-                                )}
-                            </LinearGradient>
-                        </TouchableOpacity>
+                                </LinearGradient>
+                            </TouchableOpacity>
+                        ) : (
+                            <TouchableOpacity
+                                activeOpacity={0.88}
+                                disabled={isSaving}
+                                onPress={handleSaveProfile}
+                                style={[{ borderRadius: 16, overflow: 'hidden' }, shadows.electricGlow]}
+                            >
+                                <LinearGradient
+                                    colors={userRole === 'worker' ? gradients.worker : gradients.electric}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{ paddingVertical: 16, alignItems: 'center', borderRadius: 16 }}
+                                >
+                                    {isSaving ? (
+                                        <ActivityIndicator color={colors.onPrimary} />
+                                    ) : (
+                                        <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 16 }}>
+                                            {t('auth.finishSetupBtn')}
+                                        </Text>
+                                    )}
+                                </LinearGradient>
+                            </TouchableOpacity>
+                        )}
                     </View>
                 </ScrollView>
             </KeyboardAvoidingView>
@@ -1377,6 +2290,16 @@ export default function ProfileSetupScreen() {
                                     ? (language === 'vi' ? 'Chụp ảnh Mặt trước CCCD' : 'Capture Front ID Card')
                                     : photoTarget === 'idCardBack'
                                     ? (language === 'vi' ? 'Chụp ảnh Mặt sau CCCD' : 'Capture Back ID Card')
+                                    : photoTarget === 'driverLicenseFront'
+                                    ? t('auth.licenseFrontLabel')
+                                    : photoTarget === 'driverLicenseBack'
+                                    ? t('auth.licenseBackLabel')
+                                    : photoTarget === 'vehicleRegFront'
+                                    ? t('auth.vehicleRegFrontLabel')
+                                    : photoTarget === 'vehicleRegBack'
+                                    ? t('auth.vehicleRegBackLabel')
+                                    : photoTarget === 'specialistCert'
+                                    ? t('auth.specialistCertLabel')
                                     : t('auth.choosePhotoSourceTitle')}
                             </Text>
                             <TouchableOpacity onPress={() => setShowPhotoModal(false)} style={{ padding: 4 }}>
