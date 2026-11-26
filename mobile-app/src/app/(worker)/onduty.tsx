@@ -72,6 +72,7 @@ export default function WorkerOnDutyScreen() {
         requesterPhone: params.requesterPhone || storedAssignment?.requesterPhone || '0912345678',
         jobLat: params.jobLat || storedAssignment?.jobLat || '',
         jobLng: params.jobLng || storedAssignment?.jobLng || '',
+        paymentMethod: params.paymentMethod || storedAssignment?.paymentMethod || 'CASH',
         initialStatus: params.initialStatus || storedAssignment?.status || '',
     };
 
@@ -568,6 +569,7 @@ export default function WorkerOnDutyScreen() {
                 title: activeData.title,
                 category: activeData.category,
                 wagePerWorker: activeData.wagePerWorker,
+                paymentMethod: activeData.paymentMethod,
             },
         });
     };

@@ -11,6 +11,11 @@
       "icon": "./assets/expo.icon"
     },
     "android": {
+      "package": "com.jobflash.app",
+      "permissions": [
+        "android.permission.RECORD_AUDIO",
+        "android.permission.MODIFY_AUDIO_SETTINGS"
+      ],
       "adaptiveIcon": {
         "backgroundColor": "#f8fafc",
         "foregroundImage": "./assets/logo/logo.png"
@@ -37,7 +42,8 @@
           "photosPermission": "Ứng dụng cần truy cập thư viện ảnh để bạn tải ảnh đại diện và giấy tờ.",
           "cameraPermission": "Ứng dụng cần dùng máy ảnh để bạn chụp ảnh đại diện và xác thực."
         }
-      ]
+      ],
+      "@config-plugins/react-native-webrtc"
     ],
     "experiments": {
       "typedRoutes": true,

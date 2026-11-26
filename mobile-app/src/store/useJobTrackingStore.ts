@@ -96,6 +96,7 @@ interface JobTrackingState {
         requesterPhone?: string;
         jobLat?: string;
         jobLng?: string;
+        paymentMethod?: string;
         status?: string;
         startedAt?: number;
     } | null;

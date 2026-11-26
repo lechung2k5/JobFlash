@@ -605,8 +605,12 @@ export class JobsService {
     return updated;
   }
 
-  // 4. Nghiệm thu & Tự động tính 10% hoa hồng và trừ nợ thợ
-  async completeAssignment(assignmentId: string, proofImageUrl?: string) {
+  // 4. Nghiệm thu & Chuẩn hóa thanh toán Online (vào số dư ví thợ) vs Tiền mặt (xác nhận đã thu + ghi nợ 10%)
+  async completeAssignment(
+    assignmentId: string,
+    proofImageUrl?: string,
+    cashConfirmed?: boolean,
+  ) {
     const completion = await this.prisma.$transaction(async (tx) => {
       const assignment = await tx.jobAssignment.findUnique({
         where: { id: assignmentId },
@@ -615,6 +619,17 @@ export class JobsService {
 
       if (!assignment) {
         throw new NotFoundException('Không tìm thấy ca làm việc này.');
+      }
+
+      const rawPm = (assignment.job.paymentMethod || 'CASH').toUpperCase();
+      const isCashPayment =
+        rawPm === 'CASH' || rawPm === 'TIEN_MAT' || rawPm === 'DIRECT';
+      const isOnlinePayment = !isCashPayment;
+
+      if (isCashPayment && cashConfirmed === false) {
+        throw new BadRequestException(
+          'Vui lòng xác nhận đã nhận đủ tiền mặt từ người thuê trước khi hoàn tất.',
+        );
       }
 
       // Cập nhật trạng thái hoàn thành
@@ -651,23 +666,22 @@ export class JobsService {
       const wage = Number(assignment.job.wagePerWorker);
       const commission = wage * 0.1; // 10%
       const netEarnings = wage - commission; // 90% thực nhận
-      const rawPm = (assignment.job.paymentMethod || 'CASH').toUpperCase();
-      const isJobFlashWallet = rawPm === 'WALLET' || rawPm.includes('JOBFLASH');
 
-      if (isJobFlashWallet) {
-        // Thanh toán qua Ví JobFlash: Cộng thẳng 90% thực nhận vào số dư ví thợ, không ghi nợ
+      if (isOnlinePayment) {
+        // Thanh toán Online (Ví JobFlash / Thẻ / Ví liên kết / Chuyển khoản):
+        // Tiền đã về túi JobFlash -> cộng thẳng 90% thực nhận vào số dư ví thợ để thợ rút bất cứ lúc nào
         await tx.debtLog.create({
           data: {
             userId: assignment.workerId,
             jobId: assignment.jobId,
             jobTotalWage: wage,
             commissionAmount: commission,
-            paymentMethod: 'WALLET',
+            paymentMethod: rawPm || 'WALLET',
             status: 'PAID',
           },
         });
 
-        await tx.userWallet.upsert({
+        const updatedWallet = await tx.userWallet.upsert({
           where: { userId: assignment.workerId },
           create: {
             userId: assignment.workerId,
@@ -680,13 +694,16 @@ export class JobsService {
 
         return {
           success: true,
-          message: 'Đã hoàn tất & cộng 90% thù lao vào Ví JobFlash của thợ.',
+          message: 'Đã hoàn tất & cộng 90% thù lao vào số dư Ví JobFlash của bạn.',
           jobId: assignment.jobId,
           workerId: assignment.workerId,
           proofImageUrl,
+          isOnlinePayment: true,
+          paymentMethod: rawPm,
           commissionDeducted: commission,
           netCredited: netEarnings,
-          totalDebt: Number(assignment.worker.wallet?.debtBalance || 0),
+          newBalance: Number(updatedWallet.depositBalance || 0),
+          totalDebt: Number(updatedWallet.debtBalance || 0),
           isDebtLocked: false,
         };
       }

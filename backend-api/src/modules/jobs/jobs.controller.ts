@@ -126,12 +126,13 @@ export class JobsController {
   }
 
   @Post('assignments/:id/complete')
-  @ApiOperation({ summary: 'Nghiệm thu ca làm việc, tự động tính 10% hoa hồng và trừ nợ thợ' })
+  @ApiOperation({ summary: 'Nghiệm thu ca làm việc, cộng tiền ví (nếu trả Online) hoặc ghi nợ 10% (nếu trả Tiền mặt)' })
   async completeAssignment(
     @Param('id') assignmentId: string,
     @Body('proofImageUrl') proofImageUrl?: string,
+    @Body('cashConfirmed') cashConfirmed?: boolean,
   ) {
-    return this.jobsService.completeAssignment(assignmentId, proofImageUrl);
+    return this.jobsService.completeAssignment(assignmentId, proofImageUrl, cashConfirmed);
   }
 
   @Get(':id/messages')

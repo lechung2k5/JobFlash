@@ -1,5 +1,6 @@
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
+import * as Device from 'expo-device';
 import { useAuthStore } from '../store/useAuthStore';
 
 // Tự động nhận diện IP máy chủ dành riêng cho Mobile (Thiết bị thật qua Expo Go / Wi-Fi & Giả lập Android)
@@ -28,9 +29,13 @@ const getBaseUrl = () => {
       return envUrl;
     }
 
-    // 3. Trường hợp giả lập Android standalone không có hostUri
+    // 3. Trường hợp Android không có hostUri:
+    // - Máy ảo (Emulator) -> 10.0.2.2
+    // - Máy thật cắm cáp USB (adb reverse tcp:3001 tcp:3001) -> localhost
     if (Platform.OS === 'android' && !hostUri) {
-      return 'http://10.0.2.2:3001/api/v1';
+      return Device.isDevice
+        ? 'http://localhost:3001/api/v1'
+        : 'http://10.0.2.2:3001/api/v1';
     }
 
     // 4. Mặc định IP Wi-Fi máy tính
@@ -226,10 +231,10 @@ export const JobFlashAPI = {
         body: JSON.stringify({ reason }),
       }),
 
-    completeAssignment: (assignmentId: string, proofImageUrl?: string) =>
+    completeAssignment: (assignmentId: string, proofImageUrl?: string, cashConfirmed?: boolean) =>
       request<any>(`/jobs/assignments/${assignmentId}/complete`, {
         method: 'POST',
-        body: JSON.stringify({ proofImageUrl }),
+        body: JSON.stringify({ proofImageUrl, cashConfirmed }),
       }),
 
     getJobMessages: (jobId: string, partnerId?: string) =>

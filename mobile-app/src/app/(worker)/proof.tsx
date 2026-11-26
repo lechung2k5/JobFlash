@@ -27,21 +27,27 @@ export default function WorkerProofScreen() {
         title?: string;
         category?: string;
         wagePerWorker?: string;
+        paymentMethod?: string;
     }>();
 
     const storedAssignment = useJobTrackingStore((state) => state.activeWorkerAssignment);
     const isTransport = (params.category || storedAssignment?.category) === 'van-chuyen';
+    const rawPaymentMethod = (params.paymentMethod || storedAssignment?.paymentMethod || 'CASH').toUpperCase();
+    const isCashPayment =
+        rawPaymentMethod === 'CASH' || rawPaymentMethod === 'TIEN_MAT' || rawPaymentMethod === 'DIRECT';
 
     const { colors, gradients, shadows } = useAppTheme();
     const { t, language } = useI18n();
 
     const [confirmed, setConfirmed] = useState(true);
+    const [cashConfirmed, setCashConfirmed] = useState(false);
     const [proofUrl, setProofUrl] = useState<string>('');
     const [uploading, setUploading] = useState(false);
     const [submitting, setSubmitting] = useState(false);
 
     const wage = Number(params.wagePerWorker) || 350000;
     const fee = Math.round(wage * 0.1);
+    const netEarnings = wage - fee;
 
     const processPickedAsset = async (asset: any) => {
         setUploading(true);
@@ -151,21 +157,59 @@ export default function WorkerProofScreen() {
             return;
         }
 
+        if (isCashPayment && !cashConfirmed) {
+            Alert.alert(
+                t('common.error'),
+                language === 'vi'
+                    ? `Vui lòng xác nhận bạn đã nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
+                    : 'Please confirm you received the full cash payment from the client.'
+            );
+            return;
+        }
+
         setSubmitting(true);
         try {
+            let result: any = null;
             if (params.assignmentId) {
-                await JobFlashAPI.jobs.completeAssignment(params.assignmentId, proofUrl);
+                result = await JobFlashAPI.jobs.completeAssignment(
+                    params.assignmentId,
+                    proofUrl,
+                    isCashPayment ? cashConfirmed : true
+                );
             }
             useJobTrackingStore.getState().setActiveWorkerAssignment(null);
+
+            if (result?.isOnlinePayment) {
+                const credited = Number(result.netCredited ?? netEarnings);
+                const newBal = Number(result.newBalance ?? credited);
+                Alert.alert(
+                    t('common.success'),
+                    language === 'vi'
+                        ? `Hoàn tất! Bạn đã được cộng ${credited.toLocaleString('vi-VN')}đ (sau 10% phí) vào Ví JobFlash.\n\nSố dư hiện tại: ${newBal.toLocaleString('vi-VN')}đ. Bạn có thể rút tiền bất cứ lúc nào.`
+                        : `Completed! ${credited.toLocaleString('vi-VN')} VND credited to your JobFlash Wallet.\n\nCurrent balance: ${newBal.toLocaleString('vi-VN')} VND.`,
+                    [
+                        {
+                            text: language === 'vi' ? 'Rút tiền ngay' : 'Withdraw Now',
+                            onPress: () => router.replace('/(worker)/wallet'),
+                        },
+                        {
+                            text: language === 'vi' ? 'Tiếp tục' : 'Continue',
+                            onPress: () => router.replace('/(worker)?justCompleted=1'),
+                        },
+                    ]
+                );
+                return;
+            }
+
             Alert.alert(
                 t('common.success'),
                 isTransport
                     ? (language === 'vi'
-                        ? `Giao hàng hoàn tất! Đã ghi nhận thu nhập ${wage.toLocaleString('vi-VN')}đ và trích 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ).`
-                        : `Delivery completed! ${wage.toLocaleString('vi-VN')} VND earned, 10% fee (${fee.toLocaleString('vi-VN')} VND) logged.`)
+                        ? `Giao hàng hoàn tất! Bạn đã nhận ${wage.toLocaleString('vi-VN')}đ tiền mặt và hệ thống ghi nhận 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ).`
+                        : `Delivery completed! ${wage.toLocaleString('vi-VN')} VND cash received, 10% fee (${fee.toLocaleString('vi-VN')} VND) logged.`)
                     : (language === 'vi'
-                        ? `Nghiệm thu hoàn tất! Đã ghi nhận thu nhập ${wage.toLocaleString('vi-VN')}đ và trích 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ) vào mục công nợ.`
-                        : `Job completed! ${wage.toLocaleString('vi-VN')} VND earned, 10% platform fee (${fee.toLocaleString('vi-VN')} VND) logged to debt.`),
+                        ? `Nghiệm thu hoàn tất! Bạn đã xác nhận nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt và trích 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ) vào mục công nợ.`
+                        : `Job completed! Cash received (${wage.toLocaleString('vi-VN')} VND), 10% platform fee (${fee.toLocaleString('vi-VN')} VND) logged to debt.`),
                 [{ text: 'OK', onPress: () => router.replace('/(worker)?justCompleted=1') }]
             );
         } catch (err: any) {
@@ -294,6 +338,55 @@ export default function WorkerProofScreen() {
                                     : 'The client has inspected and approved completion on site.')}
                         </Text>
                     </TouchableOpacity>
+                    {/* Checkbox xác nhận tiền mặt (chỉ hiện với đơn trả Tiền mặt) hoặc thông báo tiền về Ví JobFlash */}
+                    {isCashPayment ? (
+                        <TouchableOpacity
+                            activeOpacity={0.85}
+                            onPress={() => setCashConfirmed(!cashConfirmed)}
+                            style={[
+                                {
+                                    marginTop: 12,
+                                    padding: 16,
+                                    borderRadius: 18,
+                                    backgroundColor: cashConfirmed ? '#ecfdf5' : '#fffbeb',
+                                    borderWidth: 1.5,
+                                    borderColor: cashConfirmed ? '#10b981' : '#f59e0b',
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 12,
+                                },
+                                shadows.card,
+                            ]}
+                        >
+                            {cashConfirmed ? (
+                                <CheckSquare size={22} color="#10b981" />
+                            ) : (
+                                <Square size={22} color="#d97706" />
+                            )}
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1, lineHeight: 19 }}>
+                                {language === 'vi'
+                                    ? `Tôi xác nhận đã nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
+                                    : `I confirm I have received ${wage.toLocaleString('vi-VN')} VND in cash from the client.`}
+                            </Text>
+                        </TouchableOpacity>
+                    ) : (
+                        <View
+                            style={{
+                                marginTop: 12,
+                                padding: 14,
+                                borderRadius: 16,
+                                backgroundColor: '#eff6ff',
+                                borderWidth: 1,
+                                borderColor: '#bfdbfe',
+                            }}
+                        >
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#1d4ed8', lineHeight: 18 }}>
+                                {language === 'vi'
+                                    ? `Đơn thanh toán Online: Tiền công thực nhận ${netEarnings.toLocaleString('vi-VN')}đ (sau 10% phí) sẽ được cộng vào Ví JobFlash để bạn rút bất cứ lúc nào.`
+                                    : `Online Payment: Net earnings of ${netEarnings.toLocaleString('vi-VN')} VND will be credited to your JobFlash Wallet for withdrawal anytime.`}
+                            </Text>
+                        </View>
+                    )}
                 </View>
 
                 {/* Nút gửi & hoàn thành */}

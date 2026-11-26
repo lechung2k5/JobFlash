@@ -148,6 +148,7 @@ export default function WorkerAlertScreen() {
                 description: params.description || res?.job?.description || '',
                 jobLat: params.jobLat || (res?.job?.latitude ? String(res.job.latitude) : ''),
                 jobLng: params.jobLng || (res?.job?.longitude ? String(res.job.longitude) : ''),
+                paymentMethod: res?.job?.paymentMethod || params.paymentMethod || 'CASH',
                 status: 'ASSIGNED',
             };
             useJobTrackingStore.getState().setActiveWorkerAssignment(assignmentParams);
