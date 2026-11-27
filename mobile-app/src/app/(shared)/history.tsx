@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, Image } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, ActivityIndicator, Modal, Image, TextInput } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import {
@@ -13,6 +13,7 @@ import {
     User,
     Phone,
     Briefcase,
+    Star,
 } from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -31,6 +32,8 @@ export default function JobHistoryScreen() {
 
     const [roleTab, setRoleTab] = useState<RoleTab>(userRole === 'worker' ? 'worker' : 'requester');
     const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
+    const [timeFilter, setTimeFilter] = useState<'ALL' | 'TODAY' | '7D' | '30D'>('ALL');
+    const [searchQuery, setSearchQuery] = useState('');
     const [loading, setLoading] = useState(true);
     const [loadingMore, setLoadingMore] = useState(false);
     const [page, setPage] = useState(1);
@@ -72,8 +75,22 @@ export default function JobHistoryScreen() {
     const normalizedList = useMemo(() => {
         if (roleTab === 'requester') {
             return requesterJobs.map((job) => {
-                const firstAssign = job.assignments?.[0];
+                const assignments = Array.isArray(job.assignments) ? job.assignments : [];
+                const firstAssign = assignments[0];
                 const worker = firstAssign?.worker;
+                const workers = assignments.map((a: any) => ({
+                    id: a.workerId,
+                    name: a.worker?.fullName || (language === 'vi' ? 'Đối tác thợ' : 'Worker'),
+                    rating: typeof a.rating === 'number' ? a.rating : null,
+                    ratingComment: a.ratingComment || '',
+                }));
+                const ratedList = workers.filter((w: any) => typeof w.rating === 'number');
+                const hasRated = workers.length > 0 && ratedList.length === workers.length;
+                const avgRating =
+                    ratedList.length > 0
+                        ? Math.round((ratedList.reduce((s: number, w: any) => s + w.rating, 0) / ratedList.length) * 10) / 10
+                        : null;
+                const ratingComment = ratedList.find((w: any) => w.ratingComment)?.ratingComment || '';
                 const statusGroup: StatusFilter =
                     job.status === 'COMPLETED' ? 'COMPLETED' : 'ACTIVE';
                 return {
@@ -86,10 +103,17 @@ export default function JobHistoryScreen() {
                     status: job.status,
                     statusGroup,
                     createdAt: job.createdAt,
-                    partnerName: worker?.fullName || (language === 'vi' ? 'Chưa có thợ' : 'Unassigned'),
+                    partnerName:
+                        workers.length > 1
+                            ? `${workers.map((w: any) => w.name).join(', ')}`
+                            : worker?.fullName || (language === 'vi' ? 'Chưa có thợ' : 'Unassigned'),
                     partnerPhone: worker?.phone || '',
                     pickupImageUrl: firstAssign?.pickupImageUrl || '',
                     proofImageUrl: firstAssign?.proofImageUrl || '',
+                    workers,
+                    hasRated,
+                    avgRating,
+                    ratingComment,
                 };
             });
         }
@@ -118,9 +142,27 @@ export default function JobHistoryScreen() {
     }, [roleTab, requesterJobs, workerAssignments, language]);
 
     const filteredList = useMemo(() => {
-        if (statusFilter === 'ALL') return normalizedList;
-        return normalizedList.filter((item) => item.statusGroup === statusFilter);
-    }, [normalizedList, statusFilter]);
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const ms7d = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+        const ms30d = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+        const q = searchQuery.trim().toLowerCase();
+
+        return normalizedList.filter((item) => {
+            if (statusFilter !== 'ALL' && item.statusGroup !== statusFilter) return false;
+            if (timeFilter !== 'ALL' && item.createdAt) {
+                const ts = new Date(item.createdAt).getTime();
+                if (timeFilter === 'TODAY' && ts < startOfToday) return false;
+                if (timeFilter === '7D' && ts < ms7d) return false;
+                if (timeFilter === '30D' && ts < ms30d) return false;
+            }
+            if (q) {
+                const hay = `${item.title} ${item.address} ${item.partnerName}`.toLowerCase();
+                if (!hay.includes(q)) return false;
+            }
+            return true;
+        });
+    }, [normalizedList, statusFilter, timeFilter, searchQuery]);
 
     const stats = useMemo(() => {
         const completed = normalizedList.filter((i) => i.statusGroup === 'COMPLETED');
@@ -251,6 +293,33 @@ export default function JobHistoryScreen() {
                         </View>
                     </View>
 
+                    {/* Ô tìm kiếm nhanh */}
+                    <View
+                        style={{
+                            flexDirection: 'row',
+                            alignItems: 'center',
+                            backgroundColor: colors.surface,
+                            borderRadius: 14,
+                            borderWidth: 1,
+                            borderColor: colors.border,
+                            paddingHorizontal: 12,
+                            paddingVertical: 8,
+                        }}
+                    >
+                        <TextInput
+                            value={searchQuery}
+                            onChangeText={setSearchQuery}
+                            placeholder={language === 'vi' ? 'Tìm theo tên việc, địa chỉ, đối tác...' : 'Search by title, address, partner...'}
+                            placeholderTextColor={colors.textSecondary}
+                            style={{ flex: 1, fontSize: 13, color: colors.text, paddingVertical: 2 }}
+                        />
+                        {searchQuery.length > 0 && (
+                            <TouchableOpacity onPress={() => setSearchQuery('')}>
+                                <X size={16} color={colors.textSecondary} />
+                            </TouchableOpacity>
+                        )}
+                    </View>
+
                     {/* Bộ lọc trạng thái */}
                     <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
                         {([
@@ -274,6 +343,36 @@ export default function JobHistoryScreen() {
                                 >
                                     <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#ffffff' : colors.textSecondary }}>
                                         {language === 'vi' ? f.vi : f.en}
+                                    </Text>
+                                </TouchableOpacity>
+                            );
+                        })}
+                    </ScrollView>
+
+                    {/* Bộ lọc thời gian */}
+                    <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                        {([
+                            { key: 'ALL', vi: 'Mọi lúc', en: 'All time' },
+                            { key: 'TODAY', vi: 'Hôm nay', en: 'Today' },
+                            { key: '7D', vi: '7 ngày', en: '7 days' },
+                            { key: '30D', vi: '30 ngày', en: '30 days' },
+                        ] as const).map((tf) => {
+                            const active = timeFilter === tf.key;
+                            return (
+                                <TouchableOpacity
+                                    key={tf.key}
+                                    onPress={() => setTimeFilter(tf.key)}
+                                    style={{
+                                        paddingHorizontal: 12,
+                                        paddingVertical: 6,
+                                        borderRadius: 9999,
+                                        backgroundColor: active ? colors.secondary : colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: active ? colors.secondary : colors.border,
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#ffffff' : colors.textSecondary }}>
+                                        {language === 'vi' ? tf.vi : tf.en}
                                     </Text>
                                 </TouchableOpacity>
                             );
@@ -349,6 +448,51 @@ export default function JobHistoryScreen() {
                                             {item.amount.toLocaleString('vi-VN')} đ
                                         </Text>
                                     </View>
+
+                                    {roleTab === 'requester' && item.statusGroup === 'COMPLETED' && item.workers?.length > 0 && (
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingTop: 4 }}>
+                                            {item.hasRated ? (
+                                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                                    <Star size={14} color="#f59e0b" fill="#f59e0b" />
+                                                    <Text style={{ fontSize: 12, fontWeight: '700', color: '#d97706' }}>
+                                                        {language === 'vi' ? `Đã đánh giá ${item.avgRating}/5` : `Rated ${item.avgRating}/5`}
+                                                    </Text>
+                                                </View>
+                                            ) : (
+                                                <TouchableOpacity
+                                                    activeOpacity={0.85}
+                                                    onPress={(e) => {
+                                                        e.stopPropagation?.();
+                                                        router.push({
+                                                            pathname: '/(requester)/rating',
+                                                            params: {
+                                                                jobId: item.id,
+                                                                workers: JSON.stringify(
+                                                                    item.workers.map((w: any) => ({ id: w.id, name: w.name }))
+                                                                ),
+                                                            },
+                                                        });
+                                                    }}
+                                                    style={{
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        gap: 6,
+                                                        paddingHorizontal: 12,
+                                                        paddingVertical: 7,
+                                                        borderRadius: 10,
+                                                        backgroundColor: '#fef3c7',
+                                                        borderWidth: 1,
+                                                        borderColor: '#f59e0b',
+                                                    }}
+                                                >
+                                                    <Star size={14} color="#d97706" fill="#f59e0b" />
+                                                    <Text style={{ fontSize: 12, fontWeight: '800', color: '#b45309' }}>
+                                                        {language === 'vi' ? 'Đánh giá thợ' : 'Rate Workers'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )}
+                                        </View>
+                                    )}
                                 </TouchableOpacity>
                             );
                         })
@@ -470,6 +614,54 @@ export default function JobHistoryScreen() {
                                                     </View>
                                                 )}
                                             </View>
+                                        )}
+                                        {roleTab === 'requester' && selectedItem.statusGroup === 'COMPLETED' && selectedItem.workers?.length > 0 && (
+                                            selectedItem.hasRated ? (
+                                                <View style={{ padding: 12, borderRadius: 14, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', gap: 4 }}>
+                                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                                        <Star size={15} color="#f59e0b" fill="#f59e0b" />
+                                                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#b45309' }}>
+                                                            {language === 'vi' ? `Đánh giá đã gửi: ${selectedItem.avgRating}/5 sao` : `Your Rating: ${selectedItem.avgRating}/5`}
+                                                        </Text>
+                                                    </View>
+                                                    {!!selectedItem.ratingComment && (
+                                                        <Text style={{ fontSize: 12, color: '#78350f' }}>
+                                                            “{selectedItem.ratingComment}”
+                                                        </Text>
+                                                    )}
+                                                </View>
+                                            ) : (
+                                                <TouchableOpacity
+                                                    activeOpacity={0.88}
+                                                    onPress={() => {
+                                                        const target = selectedItem;
+                                                        setSelectedItem(null);
+                                                        router.push({
+                                                            pathname: '/(requester)/rating',
+                                                            params: {
+                                                                jobId: target.id,
+                                                                workers: JSON.stringify(
+                                                                    target.workers.map((w: any) => ({ id: w.id, name: w.name }))
+                                                                ),
+                                                            },
+                                                        });
+                                                    }}
+                                                    style={{
+                                                        paddingVertical: 13,
+                                                        borderRadius: 14,
+                                                        backgroundColor: '#f59e0b',
+                                                        flexDirection: 'row',
+                                                        alignItems: 'center',
+                                                        justifyContent: 'center',
+                                                        gap: 8,
+                                                    }}
+                                                >
+                                                    <Star size={16} color="#ffffff" fill="#ffffff" />
+                                                    <Text style={{ fontSize: 14, fontWeight: '800', color: '#ffffff' }}>
+                                                        {language === 'vi' ? 'Đánh giá thợ ngay' : 'Rate Workers Now'}
+                                                    </Text>
+                                                </TouchableOpacity>
+                                            )
                                         )}
                                     </View>
                                 )}

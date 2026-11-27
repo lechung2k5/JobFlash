@@ -1958,6 +1958,10 @@ export default function KhacJobScreen() {
                                         resolvePickerAddress(data.lat, data.lng);
                                     } else if (data.type === 'MAP_LOADED') {
                                         setIsMapLoading(false);
+                                        const target = coords || userLocationCacheRef.current || pickerCoords;
+                                        if (target && webViewRef.current) {
+                                            webViewRef.current.injectJavaScript(`if (window.moveTo) { window.moveTo(${target.lat}, ${target.lng}, 16); } true;`);
+                                        }
                                     }
                                 } catch (e) {
                                     console.warn('WebView parse error:', e);

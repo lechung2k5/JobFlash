@@ -902,7 +902,7 @@ export default function RequesterTrackingScreen() {
                                     marginTop: 2,
                                 }}
                             >
-                                {(activeJob.id.startsWith('#') ? activeJob.id : `#JF-${activeJob.id.slice(0, 6).toUpperCase()}`)} • {language === 'vi' ? 'Đang diễn ra' : 'In Progress'} • {activeJob.workersCount} {language === 'vi' ? 'nhân sự' : 'workers'}
+                                {language === 'vi' ? 'Đang diễn ra' : 'In Progress'} • {activeJob.workersCount} {language === 'vi' ? 'nhân sự' : 'workers'}
                             </Text>
                         </View>
 
@@ -1690,7 +1690,7 @@ export default function RequesterTrackingScreen() {
                                     {language === 'vi' ? 'Chi tiết yêu cầu công việc' : 'Job Requirements'}
                                 </Text>
                                 <Text style={{ fontSize: 12, color: colors.primary, fontWeight: '700' }}>
-                                    {activeJob.id} • {activeJob.title}
+                                    {activeJob.title}
                                 </Text>
                             </View>
                             <TouchableOpacity
@@ -1823,7 +1823,7 @@ export default function RequesterTrackingScreen() {
                                     {language === 'vi' ? 'Nghiệm thu & Thanh toán' : 'Approve & Settle'}
                                 </Text>
                                 <Text style={{ fontSize: 12, color: colors.textSecondary }}>
-                                    {activeJob.id} • {activeJob.workers.length} {language === 'vi' ? 'nhân sự hoàn thành' : 'workers'}
+                                    {activeJob.workers.length} {language === 'vi' ? 'nhân sự hoàn thành' : 'workers'}
                                 </Text>
                             </View>
                             <TouchableOpacity
@@ -2154,8 +2154,8 @@ export default function RequesterTrackingScreen() {
                                     }}
                                 >
                                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary }}>
-                                            {item.id}
+                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary, flex: 1 }} numberOfLines={1}>
+                                            {item.title}
                                         </Text>
                                         <View
                                             style={{

@@ -228,6 +228,9 @@ model JobAssignment {
   proofImageUrl  String?          // Ảnh chụp bằng chứng nghiệm thu (Cloudinary)
   startedAt      DateTime?        // Mốc thời gian thợ bắt đầu thực hiện (IN_PROGRESS)
   completedAt    DateTime?
+  rating         Int?             // Số sao đánh giá của người thuê (1-5)
+  ratingComment  String?          // Ghi chú / mô tả đánh giá của người thuê
+  ratedAt        DateTime?        // Thời điểm gửi đánh giá
   createdAt     DateTime         @default(now())
   updatedAt     DateTime         @updatedAt
 

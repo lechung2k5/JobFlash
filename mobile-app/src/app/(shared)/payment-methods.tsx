@@ -731,8 +731,11 @@ export default function PaymentMethodsScreen() {
             setShowPinModal(false);
             setShowWithdrawModal(false);
             setWithdrawSuccessInfo({
-                amount: withdrawAmountNum,
-                methodTitle: currentMethod.title,
+                amount: typeof res?.netPayout === 'number' ? res.netPayout : withdrawAmountNum,
+                methodTitle:
+                    res?.debtDeducted > 0
+                        ? `${currentMethod.title} (đã trừ ${Number(res.debtDeducted).toLocaleString('vi-VN')} đ phí dịch vụ)`
+                        : currentMethod.title,
                 isEWallet,
             });
             triggerToast(`Rút thành công ${withdrawAmountNum.toLocaleString('vi-VN')} đ!`);

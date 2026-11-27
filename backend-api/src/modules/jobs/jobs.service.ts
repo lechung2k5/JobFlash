@@ -827,15 +827,17 @@ export class JobsService {
     });
   }
 
-  // 6. Đánh giá sao từng thợ sau khi hoàn thành công việc
+  // 6. Đánh giá sao + ghi chú từng thợ sau khi hoàn thành công việc (tính trung bình làm tròn 1 chữ số thập phân)
   async rateJob(
     jobId: string,
     requesterId: string,
     rating: number,
-    _comment?: string,
+    comment?: string,
     workerRatings?: Array<{ workerId: string; rating: number; comment?: string }>,
   ) {
     const safeDefaultRating = Math.min(5, Math.max(1, Math.round(rating || 5)));
+    const cleanDefaultComment = comment?.trim() || null;
+
     const job = await this.prisma.job.findUnique({
       where: { id: jobId },
       include: {
@@ -849,29 +851,50 @@ export class JobsService {
       throw new ForbiddenException('Bạn không có quyền đánh giá công việc này.');
     }
 
-    const ratingMap = new Map<string, number>();
+    const ratingMap = new Map<string, { rating: number; comment: string | null }>();
     if (Array.isArray(workerRatings)) {
       for (const wr of workerRatings) {
         if (wr?.workerId) {
-          ratingMap.set(wr.workerId, Math.min(5, Math.max(1, Math.round(wr.rating || safeDefaultRating))));
+          ratingMap.set(wr.workerId, {
+            rating: Math.min(5, Math.max(1, Math.round(wr.rating || safeDefaultRating))),
+            comment: wr.comment?.trim() || cleanDefaultComment,
+          });
         }
       }
     }
 
+    const now = new Date();
     for (const a of job.assignments) {
-      const workerRating = ratingMap.get(a.workerId) ?? safeDefaultRating;
-      const profile = await this.prisma.workerProfile.findUnique({
-        where: { userId: a.workerId },
-        select: { ratingAvg: true, totalCompletedJobs: true },
+      const entry = ratingMap.get(a.workerId) || {
+        rating: safeDefaultRating,
+        comment: cleanDefaultComment,
+      };
+
+      // Lưu điểm sao và ghi chú đánh giá trực tiếp vào ca làm việc
+      await this.prisma.jobAssignment.update({
+        where: { id: a.id },
+        data: {
+          rating: entry.rating,
+          ratingComment: entry.comment,
+          ratedAt: now,
+        },
       });
-      if (profile) {
-        const count = Math.max(1, profile.totalCompletedJobs);
-        const newAvg = Number((((profile.ratingAvg * (count - 1)) + workerRating) / count).toFixed(2));
-        await this.prisma.workerProfile.update({
-          where: { userId: a.workerId },
-          data: { ratingAvg: newAvg },
-        });
-      }
+
+      // Tính trung bình cộng tất cả lượt đã được đánh giá, làm tròn đến 1 chữ số thập phân
+      const agg = await this.prisma.jobAssignment.aggregate({
+        where: {
+          workerId: a.workerId,
+          rating: { not: null },
+        },
+        _avg: { rating: true },
+      });
+      const rawAvg = agg._avg.rating ?? entry.rating;
+      const roundedAvg = Math.round(rawAvg * 10) / 10;
+
+      await this.prisma.workerProfile.updateMany({
+        where: { userId: a.workerId },
+        data: { ratingAvg: roundedAvg },
+      });
     }
 
     return { success: true, rating: safeDefaultRating };

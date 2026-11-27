@@ -38,16 +38,32 @@ const pendingReverseMap = new Map<string, Promise<string | null>>();
 let pendingLocationPromise: Promise<{ latitude: number; longitude: number; address: string }> | null = null;
 let lastLocationCache: { data: { latitude: number; longitude: number; address: string }; ts: number } | null = null;
 
-// Nếu Goong báo OVER_RATE_LIMIT (429), tạm ngưng gọi Goong REST 10 phút và dùng thẳng OSM/OSRM
-let goongCooldownUntil = 0;
-function isGoongReady(): boolean {
-    return Boolean(GOONG_API_KEY) && Date.now() > goongCooldownUntil;
+// Tách riêng cooldown cho Place v2 và Geocode v2 để Geocode hết quota không khóa nhầm Place Autocomplete v2
+let goongPlaceCooldownUntil = 0;
+let goongGeocodeCooldownUntil = 0;
+function isGoongPlaceReady(): boolean {
+    return Boolean(GOONG_API_KEY) && Date.now() > goongPlaceCooldownUntil;
 }
-function markGoongRateLimited(res?: Response, data?: any) {
+function isGoongGeocodeReady(): boolean {
+    return Boolean(GOONG_API_KEY) && Date.now() > goongGeocodeCooldownUntil;
+}
+function markGoongPlaceRateLimited(res?: Response, data?: any) {
     if (res?.status === 429 || data?.error?.code === 'OVER_RATE_LIMIT') {
-        goongCooldownUntil = Date.now() + 10 * 60 * 1000;
+        goongPlaceCooldownUntil = Date.now() + 10 * 60 * 1000;
     }
 }
+function markGoongGeocodeRateLimited(res?: Response, data?: any) {
+    if (res?.status === 429 || data?.error?.code === 'OVER_RATE_LIMIT') {
+        goongGeocodeCooldownUntil = Date.now() + 10 * 60 * 1000;
+    }
+}
+function formatOsmDisplay(raw: string): string {
+    return (raw || '')
+        .replace(/,\s*\d{5,6}(,\s*Việt Nam)?$/i, '')
+        .replace(/,\s*Việt Nam$/i, '')
+        .trim();
+}
+
 function setBoundedCache<K, V>(map: Map<K, V>, key: K, val: V) {
     if (map.size >= MAX_CACHE_ENTRIES) {
         const firstKey = map.keys().next().value;
@@ -73,14 +89,14 @@ export const GoongService = {
 
         const reqPromise = (async () => {
             try {
-                if (isGoongReady()) {
-                    const url = `https://rsapi.goong.io/Place/AutoComplete?api_key=${GOONG_API_KEY}&input=${encodeURIComponent(
+                if (isGoongPlaceReady()) {
+                    const url = `https://rsapi.goong.io/v2/place/autocomplete?api_key=${GOONG_API_KEY}&input=${encodeURIComponent(
                         query
                     )}&limit=5`;
 
                     const res = await fetch(url);
                     const data = await res.json();
-                    markGoongRateLimited(res, data);
+                    markGoongPlaceRateLimited(res, data);
 
                     if (data?.status === 'OK' && Array.isArray(data.predictions) && data.predictions.length > 0) {
                         const mapped = data.predictions.map((p: any) => ({
@@ -94,10 +110,48 @@ export const GoongService = {
                     }
                 }
             } catch (error) {
-                console.warn('[GoongService] Lỗi tìm kiếm địa chỉ Goong:', error);
+                console.warn('[GoongService] Lỗi tìm kiếm địa chỉ Goong v2:', error);
             }
 
-            // Fallback miễn phí qua OpenStreetMap Nominatim khi Goong hết rate limit
+            // Fallback 1: Photon Autocomplete (tìm mờ tiếng Việt thông minh, ưu tiên quanh TP.HCM, không dính mã ZIP)
+            try {
+                const photonUrl = `https://photon.komoot.io/api/?q=${encodeURIComponent(
+                    query
+                )}&limit=5&lat=10.7769&lon=106.7009`;
+                const photonRes = await fetch(photonUrl);
+                const photonData = await photonRes.json();
+                if (Array.isArray(photonData?.features) && photonData.features.length > 0) {
+                    const mapped = photonData.features
+                        .filter((f: any) => !f?.properties?.countrycode || f.properties.countrycode === 'VN')
+                        .map((f: any) => {
+                            const p = f.properties || {};
+                            const [lon, lat] = f.geometry?.coordinates || [0, 0];
+                            const streetFull = [p.housenumber, p.street].filter(Boolean).join(' ');
+                            const parts = Array.from(
+                                new Set(
+                                    [p.name, streetFull, p.district || p.locality, p.city || p.state]
+                                        .filter(Boolean)
+                                        .map((s: string) => s.trim())
+                                )
+                            );
+                            const desc = parts.join(', ') || query;
+                            return {
+                                placeId: `osm:${lat},${lon}|${desc}`,
+                                description: desc,
+                                mainText: parts[0] || desc,
+                                secondaryText: parts.slice(1).join(', '),
+                            };
+                        });
+                    if (mapped.length > 0) {
+                        setBoundedCache(searchCache, cacheKey, mapped);
+                        return mapped;
+                    }
+                }
+            } catch (photonErr) {
+                console.warn('[GoongService] Lỗi Photon fallback:', photonErr);
+            }
+
+            // Fallback 2: OpenStreetMap Nominatim
             try {
                 const osmUrl = `https://nominatim.openstreetmap.org/search?format=json&addressdetails=1&countrycodes=vn&limit=5&accept-language=vi&q=${encodeURIComponent(query)}`;
                 const osmRes = await fetch(osmUrl, {
@@ -106,7 +160,7 @@ export const GoongService = {
                 const osmData = await osmRes.json();
                 if (Array.isArray(osmData)) {
                     const mapped = osmData.map((item: any) => {
-                        const desc = item.display_name || query;
+                        const desc = formatOsmDisplay(item.display_name || query);
                         const parts = desc.split(',').map((s: string) => s.trim());
                         return {
                             placeId: `osm:${item.lat},${item.lon}|${desc}`,
@@ -158,13 +212,13 @@ export const GoongService = {
             }
         }
 
-        if (!isGoongReady()) return null;
+        if (!isGoongPlaceReady()) return null;
 
         try {
-            const url = `https://rsapi.goong.io/Place/Detail?api_key=${GOONG_API_KEY}&place_id=${placeId}`;
+            const url = `https://rsapi.goong.io/v2/place/detail?api_key=${GOONG_API_KEY}&place_id=${placeId}`;
             const res = await fetch(url);
             const data = await res.json();
-            markGoongRateLimited(res, data);
+            markGoongPlaceRateLimited(res, data);
 
             if (data?.status === 'OK' && data.result) {
                 const result = data.result;
@@ -191,17 +245,20 @@ export const GoongService = {
         if (!query) return null;
 
         try {
-            const url = `https://rsapi.goong.io/geocode?address=${encodeURIComponent(query)}&api_key=${GOONG_API_KEY}`;
-            const res = await fetch(url);
-            const data = await res.json();
+            if (isGoongGeocodeReady()) {
+                const url = `https://rsapi.goong.io/v2/geocode?address=${encodeURIComponent(query)}&api_key=${GOONG_API_KEY}`;
+                const res = await fetch(url);
+                const data = await res.json();
+                markGoongGeocodeRateLimited(res, data);
 
-            if (data?.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
-                const first = data.results[0];
-                return {
-                    formattedAddress: first.formatted_address || query,
-                    latitude: first.geometry?.location?.lat || 0,
-                    longitude: first.geometry?.location?.lng || 0,
-                };
+                if (data?.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
+                    const first = data.results[0];
+                    return {
+                        formattedAddress: first.formatted_address || query,
+                        latitude: first.geometry?.location?.lat || 0,
+                        longitude: first.geometry?.location?.lng || 0,
+                    };
+                }
             }
 
             // Fallback qua Places Autocomplete
@@ -229,11 +286,11 @@ export const GoongService = {
 
         const reqPromise = (async () => {
             try {
-                if (isGoongReady()) {
-                    const url = `https://rsapi.goong.io/Geocode?latlng=${lat},${lng}&api_key=${GOONG_API_KEY}`;
+                if (isGoongGeocodeReady()) {
+                    const url = `https://rsapi.goong.io/v2/geocode?latlng=${lat},${lng}&api_key=${GOONG_API_KEY}`;
                     const res = await fetch(url);
                     const data = await res.json();
-                    markGoongRateLimited(res, data);
+                    markGoongGeocodeRateLimited(res, data);
                     if (data?.status === 'OK' && Array.isArray(data.results) && data.results.length > 0) {
                         const addr = data.results[0].formatted_address || null;
                         if (addr) setBoundedCache(reverseCache, cacheKey, addr);
@@ -252,8 +309,9 @@ export const GoongService = {
                 });
                 const osmData = await osmRes.json();
                 if (osmData?.display_name) {
-                    setBoundedCache(reverseCache, cacheKey, osmData.display_name);
-                    return osmData.display_name;
+                    const cleanAddr = formatOsmDisplay(osmData.display_name);
+                    setBoundedCache(reverseCache, cacheKey, cleanAddr);
+                    return cleanAddr;
                 }
             } catch {
                 // ignore
@@ -324,7 +382,7 @@ export const GoongService = {
         if (cachedDir) return cachedDir;
 
         const fetchGoong = async (veh: string) => {
-            if (!isGoongReady()) return null;
+            if (!isGoongGeocodeReady()) return null;
             // 1.1 Goong V2
             try {
                 const v2Url = `https://rsapi.goong.io/v2/direction?origin=${originLat},${originLng}&destination=${destLat},${destLng}&vehicle=${veh}&api_key=${GOONG_API_KEY}`;
@@ -404,87 +462,87 @@ export const GoongService = {
 
         pendingLocationPromise = (async () => {
             // 0. Trên Web: ưu tiên dùng navigator.geolocation trực tiếp của trình duyệt (tránh treo expo-location)
-        if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
-            try {
-                const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
-                    navigator.geolocation.getCurrentPosition(resolve, reject, {
-                        enableHighAccuracy: false,
-                        timeout: 4500,
-                        maximumAge: 60000,
-                    });
-                });
-                const lat = pos.coords.latitude;
-                const lng = pos.coords.longitude;
-                const address = await this.reverseGeocode(lat, lng);
-                return {
-                    latitude: lat,
-                    longitude: lng,
-                    address: address || `Vị trí hiện tại (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-                };
-            } catch {
-                // Tiếp tục fallback IP hoặc vị trí mặc định
-            }
-        }
-
-        // 1. Trên Mobile: xin quyền & lấy GPS chuẩn xác từ expo-location (có fallback getLastKnownPositionAsync)
-        if (Platform.OS !== 'web') {
-            try {
-                const { status } = await Location.requestForegroundPermissionsAsync();
-                if (status === 'granted') {
-                    let loc: Location.LocationObject | null = null;
-                    try {
-                        loc = await Location.getCurrentPositionAsync({
-                            accuracy: Location.Accuracy.Balanced,
+            if (Platform.OS === 'web' && typeof navigator !== 'undefined' && navigator.geolocation) {
+                try {
+                    const pos = await new Promise<GeolocationPosition>((resolve, reject) => {
+                        navigator.geolocation.getCurrentPosition(resolve, reject, {
+                            enableHighAccuracy: false,
+                            timeout: 4500,
+                            maximumAge: 60000,
                         });
-                    } catch {
-                        loc = await Location.getLastKnownPositionAsync();
-                    }
-                    if (!loc) {
-                        loc = await Location.getLastKnownPositionAsync();
-                    }
-                    if (loc) {
-                        const lat = loc.coords.latitude;
-                        const lng = loc.coords.longitude;
-                        const address = await this.reverseGeocode(lat, lng);
-                        return {
-                            latitude: lat,
-                            longitude: lng,
-                            address: address || `Vị trí GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
-                        };
-                    }
+                    });
+                    const lat = pos.coords.latitude;
+                    const lng = pos.coords.longitude;
+                    const address = await this.reverseGeocode(lat, lng);
+                    return {
+                        latitude: lat,
+                        longitude: lng,
+                        address: address || `Vị trí hiện tại (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                    };
+                } catch {
+                    // Tiếp tục fallback IP hoặc vị trí mặc định
                 }
-            } catch (error) {
-                console.warn('[GoongService] Không thể lấy GPS từ expo-location:', error);
             }
-        }
 
-        // 2. Dự phòng bằng IP Geolocation (khi người dùng tắt GPS)
-        try {
-            const ipRes = await fetch('https://ipapi.co/json/');
-            const ipData = await ipRes.json();
-            if (ipData && typeof ipData.latitude === 'number' && typeof ipData.longitude === 'number') {
-                const lat = ipData.latitude;
-                const lng = ipData.longitude;
-                const address = await this.reverseGeocode(lat, lng);
-                return {
-                    latitude: lat,
-                    longitude: lng,
-                    address: address || `${ipData.city || 'TP. Hồ Chí Minh'}, Việt Nam`,
-                };
+            // 1. Trên Mobile: xin quyền & lấy GPS chuẩn xác từ expo-location (có fallback getLastKnownPositionAsync)
+            if (Platform.OS !== 'web') {
+                try {
+                    const { status } = await Location.requestForegroundPermissionsAsync();
+                    if (status === 'granted') {
+                        let loc: Location.LocationObject | null = null;
+                        try {
+                            loc = await Location.getCurrentPositionAsync({
+                                accuracy: Location.Accuracy.Balanced,
+                            });
+                        } catch {
+                            loc = await Location.getLastKnownPositionAsync();
+                        }
+                        if (!loc) {
+                            loc = await Location.getLastKnownPositionAsync();
+                        }
+                        if (loc) {
+                            const lat = loc.coords.latitude;
+                            const lng = loc.coords.longitude;
+                            const address = await this.reverseGeocode(lat, lng);
+                            return {
+                                latitude: lat,
+                                longitude: lng,
+                                address: address || `Vị trí GPS (${lat.toFixed(4)}, ${lng.toFixed(4)})`,
+                            };
+                        }
+                    }
+                } catch (error) {
+                    console.warn('[GoongService] Không thể lấy GPS từ expo-location:', error);
+                }
             }
-        } catch {
-            // Tiếp tục fallback
-        }
 
-        // 3. Fallback mặc định trung tâm Sài Gòn (Chợ Bến Thành, Quận 1)
-        const defaultLat = 10.7725;
-        const defaultLng = 106.6980;
-        const address = await this.reverseGeocode(defaultLat, defaultLng);
-        return {
-            latitude: defaultLat,
-            longitude: defaultLng,
-            address: address || 'Chợ Bến Thành, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
-        };
+            // 2. Dự phòng bằng IP Geolocation (khi người dùng tắt GPS)
+            try {
+                const ipRes = await fetch('https://ipapi.co/json/');
+                const ipData = await ipRes.json();
+                if (ipData && typeof ipData.latitude === 'number' && typeof ipData.longitude === 'number') {
+                    const lat = ipData.latitude;
+                    const lng = ipData.longitude;
+                    const address = await this.reverseGeocode(lat, lng);
+                    return {
+                        latitude: lat,
+                        longitude: lng,
+                        address: address || `${ipData.city || 'TP. Hồ Chí Minh'}, Việt Nam`,
+                    };
+                }
+            } catch {
+                // Tiếp tục fallback
+            }
+
+            // 3. Fallback mặc định trung tâm Sài Gòn (Chợ Bến Thành, Quận 1)
+            const defaultLat = 10.7725;
+            const defaultLng = 106.6980;
+            const address = await this.reverseGeocode(defaultLat, defaultLng);
+            return {
+                latitude: defaultLat,
+                longitude: defaultLng,
+                address: address || 'Chợ Bến Thành, Phường Bến Thành, Quận 1, TP. Hồ Chí Minh',
+            };
         })();
 
         try {

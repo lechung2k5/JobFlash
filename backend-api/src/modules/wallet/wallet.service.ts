@@ -165,7 +165,7 @@ export class WalletService {
     });
   }
 
-  // Rút tiền từ ví JobFlash về tài khoản/ví liên kết
+  // Rút tiền từ ví JobFlash về tài khoản/ví liên kết (chỉ rút từ số dư đơn Online, tự trừ phí dịch vụ còn nợ)
   async withdraw(userId: string, amount: number, methodTitle: string, pin: string) {
     if (!amount || amount < 10000) {
       throw new BadRequestException('Số tiền rút tối thiểu là 10.000 đ.');
@@ -174,33 +174,67 @@ export class WalletService {
       throw new BadRequestException('Mã PIN ví phải gồm đúng 6 chữ số.');
     }
 
-    const wallet = await this.prisma.userWallet.findUnique({
-      where: { userId },
+    return this.prisma.$transaction(async (tx) => {
+      const wallet = await tx.userWallet.findUnique({
+        where: { userId },
+        include: { user: { select: { status: true } } },
+      });
+
+      if (!wallet) {
+        throw new NotFoundException('Không tìm thấy ví của người dùng.');
+      }
+
+      const currentDeposit = Number(wallet.depositBalance);
+      if (currentDeposit < amount) {
+        throw new BadRequestException(
+          'Số tiền rút vượt quá số dư ví khả dụng (chỉ tiền từ các đơn thanh toán Online mới có thể rút).',
+        );
+      }
+
+      const currentDebt = Number(wallet.debtBalance || 0);
+      const debtToDeduct = Math.min(amount, currentDebt);
+      const netPayout = amount - debtToDeduct;
+      const newDeposit = Math.max(0, currentDeposit - amount);
+      const newDebt = Math.max(0, currentDebt - debtToDeduct);
+
+      await tx.userWallet.update({
+        where: { userId },
+        data: {
+          depositBalance: newDeposit,
+          debtBalance: newDebt,
+          debtDueDate: newDebt === 0 ? null : wallet.debtDueDate,
+        },
+      });
+
+      if (debtToDeduct > 0 && newDebt === 0) {
+        await tx.debtLog.updateMany({
+          where: { userId, status: DebtStatus.UNPAID },
+          data: { status: DebtStatus.PAID },
+        });
+      }
+
+      if (wallet.user?.status === UserStatus.DEBT_LOCKED && newDebt <= Number(wallet.debtLimit)) {
+        await tx.user.update({
+          where: { id: userId },
+          data: { status: UserStatus.ACTIVE },
+        });
+      }
+
+      return {
+        success: true,
+        message:
+          debtToDeduct > 0
+            ? `Đã rút ${amount.toLocaleString('vi-VN')} đ (trừ ${debtToDeduct.toLocaleString('vi-VN')} đ phí dịch vụ, thực nhận ${netPayout.toLocaleString('vi-VN')} đ).`
+            : `Lệnh rút ${amount.toLocaleString('vi-VN')} đ đã được xử lý thành công.`,
+        withdrawnAmount: amount,
+        debtDeducted: debtToDeduct,
+        netPayout,
+        remainingBalance: newDeposit,
+        remainingDebt: newDebt,
+        methodTitle,
+        transactionId: `WD${Date.now()}`,
+      };
     });
-
-    if (!wallet) {
-      throw new NotFoundException('Không tìm thấy ví của người dùng.');
-    }
-
-    const currentDeposit = Number(wallet.depositBalance);
-    if (currentDeposit > 0 && currentDeposit < amount) {
-      throw new BadRequestException('Số tiền rút vượt quá số dư khả dụng.');
-    }
-
-    const newDeposit = Math.max(0, currentDeposit - amount);
-    await this.prisma.userWallet.update({
-      where: { userId },
-      data: { depositBalance: newDeposit },
-    });
-
-    return {
-      success: true,
-      message: 'Lệnh rút tiền đã được tiếp nhận và xử lý thành công.',
-      withdrawnAmount: amount,
-      remainingBalance: newDeposit,
-      methodTitle,
-      transactionId: `WD${Date.now()}`,
-    };
   }
 
   // Nạp tiền vào ví JobFlash

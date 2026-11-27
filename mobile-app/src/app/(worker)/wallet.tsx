@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useMemo } from 'react';
 import { View, Text, TouchableOpacity, ScrollView, Alert, Modal, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -23,14 +23,18 @@ export default function WorkerWalletScreen() {
     const [showQrModal, setShowQrModal] = useState(false);
     const [settling, setSettling] = useState(false);
     const [visibleCount, setVisibleCount] = useState(10);
+    const [txFilter, setTxFilter] = useState<'ALL' | 'UNPAID' | 'ONLINE' | 'PAID'>('ALL');
+    const [timeFilter, setTimeFilter] = useState<'ALL' | 'TODAY' | '7D' | '30D'>('ALL');
 
     const [transactions, setTransactions] = useState<Array<{
         title: string;
         time: string;
+        rawCreatedAt: string;
         amount: string;
         isPlus: boolean;
         commission: string;
         status: string;
+        paymentMethod: string;
     }>>([]);
 
     const loadWallet = () => {
@@ -52,10 +56,12 @@ export default function WorkerWalletScreen() {
                         data.debtLogs.map((log: any) => ({
                             title: log.job?.title || (language === 'vi' ? 'Ca làm việc hoàn thành' : 'Completed Gig'),
                             time: new Date(log.createdAt).toLocaleString('vi-VN'),
+                            rawCreatedAt: log.createdAt,
                             amount: `+${Number(log.jobTotalWage || 0).toLocaleString('vi-VN')} đ`,
                             isPlus: log.status !== 'PAID',
                             commission: `-${Number(log.commissionAmount || 0).toLocaleString('vi-VN')} đ`,
                             status: log.status,
+                            paymentMethod: (log.paymentMethod || 'CASH').toUpperCase(),
                         }))
                     );
                 }
@@ -66,6 +72,32 @@ export default function WorkerWalletScreen() {
     useEffect(() => {
         loadWallet();
     }, []);
+
+    const filteredTransactions = useMemo(() => {
+        const now = new Date();
+        const startOfToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+        const ms7d = now.getTime() - 7 * 24 * 60 * 60 * 1000;
+        const ms30d = now.getTime() - 30 * 24 * 60 * 60 * 1000;
+
+        return transactions.filter((item) => {
+            if (txFilter === 'UNPAID' && item.status !== 'UNPAID') return false;
+            if (txFilter === 'PAID' && item.status !== 'PAID') return false;
+            if (txFilter === 'ONLINE') {
+                const isCash =
+                    item.paymentMethod === 'CASH' ||
+                    item.paymentMethod === 'TIEN_MAT' ||
+                    item.paymentMethod === 'DIRECT';
+                if (isCash) return false;
+            }
+            if (timeFilter !== 'ALL' && item.rawCreatedAt) {
+                const ts = new Date(item.rawCreatedAt).getTime();
+                if (timeFilter === 'TODAY' && ts < startOfToday) return false;
+                if (timeFilter === '7D' && ts < ms7d) return false;
+                if (timeFilter === '30D' && ts < ms30d) return false;
+            }
+            return true;
+        });
+    }, [transactions, txFilter, timeFilter]);
 
     const handleConfirmPayment = async () => {
         setSettling(true);
@@ -202,9 +234,16 @@ export default function WorkerWalletScreen() {
                             </Text>
                             <Text style={{ fontSize: 12, color: '#fce7f3', fontWeight: '700', marginTop: 4 }}>
                                 {language === 'vi'
-                                    ? `Số dư ví khả dụng (rút được): ${depositBalance.toLocaleString('vi-VN')} đ`
-                                    : `Withdrawable Wallet Balance: ${depositBalance.toLocaleString('vi-VN')} đ`}
+                                    ? `Số dư có thể rút (từ đơn Online): ${depositBalance.toLocaleString('vi-VN')} đ`
+                                    : `Withdrawable Balance (Online gigs): ${depositBalance.toLocaleString('vi-VN')} đ`}
                             </Text>
+                            {debtBalance > 0 && (
+                                <Text style={{ fontSize: 11, color: '#fde68a', fontWeight: '600', marginTop: 3 }}>
+                                    {language === 'vi'
+                                        ? `* Phí dịch vụ còn nợ (${debtBalance.toLocaleString('vi-VN')} đ) sẽ tự động trừ vào tiền rút.`
+                                        : `* Pending service fee (${debtBalance.toLocaleString('vi-VN')} đ) will be deducted upon withdrawal.`}
+                                </Text>
+                            )}
 
                             <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
                                 <TouchableOpacity
@@ -245,11 +284,78 @@ export default function WorkerWalletScreen() {
 
                     {/* Lịch sử giao dịch & Thu 10% */}
                     <View style={{ paddingHorizontal: 16, marginTop: 8 }}>
-                        <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: 12 }}>
+                        <Text style={{ fontSize: 15, fontWeight: '800', color: colors.text, marginBottom: 10 }}>
                             {language === 'vi' ? 'Lịch sử ca làm việc & Phí hoa hồng' : 'Job History & Service Fees'}
                         </Text>
+
+                        {/* Bộ lọc loại giao dịch */}
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 8 }}>
+                            {([
+                                { key: 'ALL', vi: 'Tất cả', en: 'All' },
+                                { key: 'UNPAID', vi: 'Chưa nộp phí', en: 'Unpaid Fee' },
+                                { key: 'ONLINE', vi: 'Đơn Online', en: 'Online' },
+                                { key: 'PAID', vi: 'Đã tất toán', en: 'Settled' },
+                            ] as const).map((f) => {
+                                const active = txFilter === f.key;
+                                return (
+                                    <TouchableOpacity
+                                        key={f.key}
+                                        onPress={() => {
+                                            setTxFilter(f.key);
+                                            setVisibleCount(10);
+                                        }}
+                                        style={{
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 6,
+                                            borderRadius: 9999,
+                                            backgroundColor: active ? colors.primary : colors.surface,
+                                            borderWidth: 1,
+                                            borderColor: active ? colors.primary : colors.border,
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: active ? '#ffffff' : colors.textSecondary }}>
+                                            {language === 'vi' ? f.vi : f.en}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+
+                        {/* Bộ lọc thời gian */}
+                        <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8, marginBottom: 12 }}>
+                            {([
+                                { key: 'ALL', vi: 'Mọi lúc', en: 'All time' },
+                                { key: 'TODAY', vi: 'Hôm nay', en: 'Today' },
+                                { key: '7D', vi: '7 ngày', en: '7 days' },
+                                { key: '30D', vi: '30 ngày', en: '30 days' },
+                            ] as const).map((tf) => {
+                                const active = timeFilter === tf.key;
+                                return (
+                                    <TouchableOpacity
+                                        key={tf.key}
+                                        onPress={() => {
+                                            setTimeFilter(tf.key);
+                                            setVisibleCount(10);
+                                        }}
+                                        style={{
+                                            paddingHorizontal: 12,
+                                            paddingVertical: 5,
+                                            borderRadius: 9999,
+                                            backgroundColor: active ? colors.secondary : colors.surfaceContainer,
+                                            borderWidth: 1,
+                                            borderColor: active ? colors.secondary : colors.border,
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 11, fontWeight: '700', color: active ? '#ffffff' : colors.textSecondary }}>
+                                            {language === 'vi' ? tf.vi : tf.en}
+                                        </Text>
+                                    </TouchableOpacity>
+                                );
+                            })}
+                        </ScrollView>
+
                         <View style={{ gap: 10 }}>
-                            {transactions.length === 0 ? (
+                            {filteredTransactions.length === 0 ? (
                                 <View
                                     style={{
                                         padding: 24,
@@ -262,12 +368,12 @@ export default function WorkerWalletScreen() {
                                 >
                                     <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center' }}>
                                         {language === 'vi'
-                                            ? 'Chưa có giao dịch hoa hồng nào. Hoàn thành ca làm để xem chi tiết tại đây.'
-                                            : 'No commission transactions yet.'}
+                                            ? 'Không có giao dịch nào phù hợp bộ lọc.'
+                                            : 'No matching transactions.'}
                                     </Text>
                                 </View>
                             ) : (
-                                transactions.slice(0, visibleCount).map((item, idx) => (
+                                filteredTransactions.slice(0, visibleCount).map((item, idx) => (
                                 <View
                                     key={idx}
                                     style={[
@@ -284,7 +390,7 @@ export default function WorkerWalletScreen() {
                                         shadows.card,
                                     ]}
                                 >
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                                    <View style={{ flex: 1, minWidth: 0, flexDirection: 'row', alignItems: 'center', gap: 12, marginRight: 8 }}>
                                         <View
                                             style={{
                                                 width: 40,
@@ -301,7 +407,7 @@ export default function WorkerWalletScreen() {
                                                 <ArrowUpRight size={18} color="#dc2626" />
                                             )}
                                         </View>
-                                        <View style={{ flex: 1, flexShrink: 1, paddingRight: 8 }}>
+                                        <View style={{ flex: 1, minWidth: 0 }}>
                                             <Text numberOfLines={1} style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>{item.title}</Text>
                                             <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 2 }}>
                                                 {item.time} {item.commission ? `(Phí 10%: ${item.commission})` : ''}
@@ -320,7 +426,7 @@ export default function WorkerWalletScreen() {
                                     </Text>
                                 </View>
                             )))}
-                            {transactions.length > visibleCount && (
+                            {filteredTransactions.length > visibleCount && (
                                 <TouchableOpacity
                                     activeOpacity={0.85}
                                     onPress={() => setVisibleCount((prev) => prev + 10)}
