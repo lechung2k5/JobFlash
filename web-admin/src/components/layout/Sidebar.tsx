@@ -2,6 +2,7 @@ import React from 'react';
 import {
   LayoutDashboard,
   Users,
+  Receipt,
   TicketPercent,
   Image,
   LogOut,
@@ -10,7 +11,7 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../context/AuthContext';
 
-export type NavTab = 'dashboard' | 'accounts' | 'promotions' | 'banners';
+export type NavTab = 'dashboard' | 'accounts' | 'invoices' | 'promotions' | 'banners';
 
 interface SidebarProps {
   currentTab: NavTab;
@@ -25,7 +26,7 @@ export const Sidebar: React.FC<SidebarProps> = ({
 }) => {
   const { logout } = useAuth();
 
-  const navItems = [
+  const navItems: { id: NavTab; label: string; icon: any; badge?: string }[] = [
     {
       id: 'dashboard' as NavTab,
       label: 'Tổng quan',
@@ -35,7 +36,11 @@ export const Sidebar: React.FC<SidebarProps> = ({
       id: 'accounts' as NavTab,
       label: 'Quản lý Tài khoản',
       icon: Users,
-      badge: `${ordersBadge} đơn chạy`,
+    },
+    {
+      id: 'invoices' as NavTab,
+      label: 'Quản lý Hóa đơn',
+      icon: Receipt,
     },
     {
       id: 'promotions' as NavTab,

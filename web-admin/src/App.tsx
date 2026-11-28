@@ -1,10 +1,12 @@
 import React, { useState, useEffect } from 'react';
+import { io, Socket } from 'socket.io-client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/Login/LoginPage';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
 import { TopHeader } from './components/layout/TopHeader';
 import { DashboardPage } from './pages/Dashboard/DashboardPage';
 import { AccountsPage } from './pages/Accounts/AccountsPage';
+import { InvoicesPage } from './pages/Invoices/InvoicesPage';
 import { PromotionsPage } from './pages/Promotions/PromotionsPage';
 import { BannersPage } from './pages/Banners/BannersPage';
 import initialPromotionsData from './data/promotions.json';
@@ -15,7 +17,23 @@ import {
   initialVouchers,
   initialBanners,
 } from './data/mockData';
-import { User, Order, Voucher, AppBanner } from './types';
+import { User, Order, Voucher, AppBanner, OrderStatus } from './types';
+
+// Helper: Tải orders từ localStorage -> mockData
+const getStoredOrders = (): Order[] => {
+  try {
+    const saved = localStorage.getItem('jobflash_orders_cache');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Lỗi nạp orders từ localStorage:', err);
+  }
+  return initialOrders;
+};
 
 // Helper: Tải vouchers bền vững từ localStorage -> promotions.json -> mockData
 const getStoredVouchers = (): Voucher[] => {
@@ -56,9 +74,64 @@ const AdminApp: React.FC = () => {
 
   // Centralized interactive state matching Mobile App
   const [users, setUsers] = useState<User[]>(initialUsers);
-  const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [orders, setOrders] = useState<Order[]>(getStoredOrders);
   const [vouchers, setVouchers] = useState<Voucher[]>(getStoredVouchers);
   const [banners, setBanners] = useState<AppBanner[]>(getStoredBanners);
+  const [socketConnected, setSocketConnected] = useState(false);
+  const [recentNewOrderIds, setRecentNewOrderIds] = useState<string[]>([]);
+
+  // Lưu orders vào state & localStorage cache
+  const saveOrders = (updater: Order[] | ((prev: Order[]) => Order[])) => {
+    setOrders((prev) => {
+      const updated = typeof updater === 'function' ? updater(prev) : updater;
+      try {
+        localStorage.setItem('jobflash_orders_cache', JSON.stringify(updated));
+      } catch (err) {
+        try {
+          localStorage.setItem('jobflash_orders_cache', JSON.stringify(updated.slice(0, 500)));
+        } catch (e) {
+          console.warn('Lỗi lưu cache đơn hàng:', e);
+        }
+      }
+      return updated;
+    });
+  };
+
+  // Làm mới danh sách đơn hàng từ backend (toàn bộ, không giới hạn 1500)
+  const refreshOrders = async () => {
+    try {
+      const res = await fetch('http://localhost:3001/api/v1/admin/orders');
+      if (res.ok) {
+        const data = await res.json();
+        if (Array.isArray(data) && data.length > 0) {
+          saveOrders((prev) => {
+            const dataMap = new Map<string, Order>();
+            data.forEach((item: Order) => {
+              dataMap.set(item.id, item);
+              if (item.rawId) dataMap.set(item.rawId, item);
+            });
+            // Giữ lại các đơn hàng mới chỉ vừa xuất hiện ở phía client (chưa kịp đồng bộ với API)
+            const clientOnly = prev.filter(
+              (p) => !dataMap.has(p.id) && (!p.rawId || !dataMap.has(p.rawId))
+            );
+            const combined = [...clientOnly, ...data];
+            combined.sort((a, b) => {
+              const aIsReal = Boolean(a.rawId && !a.rawId.startsWith('job_'));
+              const bIsReal = Boolean(b.rawId && !b.rawId.startsWith('job_'));
+              if (aIsReal && !bIsReal) return -1;
+              if (!aIsReal && bIsReal) return 1;
+              const timeA = a.createdAt ? new Date(a.createdAt).getTime() : 0;
+              const timeB = b.createdAt ? new Date(b.createdAt).getTime() : 0;
+              return timeB - timeA;
+            });
+            return combined;
+          });
+        }
+      }
+    } catch (err) {
+      console.warn('[WebAdmin] Lỗi làm mới danh sách đơn hàng:', err);
+    }
+  };
 
   // Hàm đồng bộ hai chiều vouchers: Lưu localStorage và gọi API ghi vào file đĩa
   const syncVouchers = (updatedList: Voucher[]) => {
@@ -131,6 +204,102 @@ const AdminApp: React.FC = () => {
         }
       })
       .catch(() => {});
+
+    // Nạp danh sách tài khoản thực tế từ Database (30 khách + 20 thợ + 2 tài khoản chính)
+    fetch('http://localhost:3001/api/v1/admin/users')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          setUsers(data);
+        }
+      })
+      .catch(() => {});
+
+    // Nạp danh sách đơn hàng thực tế từ Database phục vụ Dashboard & Hóa đơn
+    refreshOrders();
+
+    // Kết nối Socket.io Realtime quản lý hóa đơn & trạng thái đơn hàng mới
+    const socketUrl = 'http://localhost:3001';
+    let socket: Socket | null = null;
+    try {
+      socket = io(socketUrl, {
+        transports: ['websocket', 'polling'],
+        reconnectionAttempts: 20,
+        reconnectionDelay: 1500,
+      });
+
+      socket.on('connect', () => {
+        setSocketConnected(true);
+        socket?.emit('admin:join');
+      });
+
+      socket.on('disconnect', () => {
+        setSocketConnected(false);
+      });
+
+      // Lắng nghe hóa đơn mới được tạo từ Người thuê trên app
+      socket.on('admin:order_created', (newOrder: any) => {
+        if (newOrder && newOrder.id) {
+          saveOrders((prev) => {
+            const exists = prev.some(
+              (o) =>
+                o.id === newOrder.id ||
+                (newOrder.rawId && (o.rawId === newOrder.rawId || o.id.includes(newOrder.rawId)))
+            );
+            if (exists) {
+              return prev.map((o) =>
+                o.id === newOrder.id || (newOrder.rawId && o.rawId === newOrder.rawId)
+                  ? { ...o, ...newOrder }
+                  : o
+              );
+            }
+            return [newOrder, ...prev];
+          });
+          setRecentNewOrderIds((prev) => [newOrder.id, ...prev.slice(0, 9)]);
+        }
+      });
+
+      // Lắng nghe cập nhật trạng thái đơn hàng tức thì (thợ nhận việc, đến nơi, hoàn thành, hủy)
+      socket.on('admin:order_status_changed', (payload: any) => {
+        if (payload?.orderId) {
+          saveOrders((prev) =>
+            prev.map((o) => {
+              const match =
+                o.id === payload.orderId ||
+                o.id.includes(payload.orderId) ||
+                payload.orderId.includes(o.id.replace('#JF-', '')) ||
+                (o.rawId && o.rawId === payload.orderId);
+              if (match) {
+                return {
+                  ...o,
+                  status: payload.status,
+                  ...(payload.acceptedAt ? { acceptedAt: payload.acceptedAt } : {}),
+                  ...(payload.startedAt ? { startedAt: payload.startedAt } : {}),
+                  ...(payload.completedAt ? { completedAt: payload.completedAt } : {}),
+                  ...(payload.cancelledAt ? { cancelledAt: payload.cancelledAt } : {}),
+                };
+              }
+              return o;
+            })
+          );
+        }
+      });
+
+      // Lắng nghe thông báo cập nhật toàn diện danh sách đơn hàng
+      socket.on('admin:orders_updated', () => {
+        refreshOrders();
+      });
+
+      socket.on('jobs:updated', () => {
+        refreshOrders();
+      });
+    } catch (err) {
+      console.warn('[WebAdmin] Lỗi kết nối Socket.io orders:', err);
+    }
+
+    return () => {
+      socket?.disconnect();
+    };
   }, []);
 
   if (!isAuthenticated) {
@@ -155,15 +324,24 @@ const AdminApp: React.FC = () => {
     );
   };
 
-  // 3.3. Admin Force Cancel Order
+  // 3.3. Admin Force Cancel Order (Có gọi API backend & phát socket)
   const handleForceCancelOrder = (
     orderId: string,
     reason: string,
     refundFull: boolean,
     workerComp: number
   ) => {
+    // Gọi API backend lưu trạng thái hủy vào Database
+    fetch(`http://localhost:3001/api/v1/admin/orders/${encodeURIComponent(orderId)}/cancel`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ reason: `[Admin can thiệp]: ${reason}`, refundFull }),
+    }).catch((err) => {
+      console.warn('Lỗi gọi API hủy đơn backend:', err);
+    });
+
     let targetOrder: Order | undefined;
-    setOrders((prev) =>
+    saveOrders((prev) =>
       prev.map((o) => {
         if (o.id === orderId) {
           targetOrder = o;
@@ -281,9 +459,9 @@ const AdminApp: React.FC = () => {
     syncBanners(reordered);
   };
 
-  // Quick jump from Dashboard order click to Accounts page
+  // Quick jump from Dashboard order click to Invoices page
   const handleOpenOrder = (order: Order) => {
-    setCurrentTab('accounts');
+    setCurrentTab('invoices');
     setSearchQuery(order.id);
   };
 
@@ -317,7 +495,7 @@ const AdminApp: React.FC = () => {
             <DashboardPage
               orders={orders}
               onOpenOrder={handleOpenOrder}
-              onNavigateToAccounts={() => setCurrentTab('accounts')}
+              onNavigateToAccounts={() => setCurrentTab('invoices')}
             />
           )}
 
@@ -329,6 +507,22 @@ const AdminApp: React.FC = () => {
               onForceCancelOrder={handleForceCancelOrder}
               selectedOrderIdFromGlobal={searchQuery.startsWith('#JF') ? searchQuery : null}
               onSyncUsers={(newUsers) => setUsers(newUsers)}
+            />
+          )}
+
+          {currentTab === 'invoices' && (
+            <InvoicesPage
+              orders={orders}
+              users={users}
+              onForceCancelOrder={handleForceCancelOrder}
+              selectedOrderIdFromGlobal={searchQuery}
+              socketConnected={socketConnected}
+              recentNewOrderIds={recentNewOrderIds}
+              onRefreshOrders={refreshOrders}
+              onNavigateToUser={(searchTerm) => {
+                setCurrentTab('accounts');
+                setSearchQuery(searchTerm);
+              }}
             />
           )}
 

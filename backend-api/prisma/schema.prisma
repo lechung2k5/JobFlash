@@ -63,6 +63,8 @@ model User {
   avatarUrl    String?     // Ảnh đại diện lưu trữ trên Cloudinary
   pushToken    String?     // Expo Push Token để nổ chuông khi tắt app
   status       UserStatus  @default(ACTIVE)
+  lockReason   String?     // Lý do khóa tài khoản
+  lockedUntil  DateTime?   // Thời điểm hết hạn khóa (null = khóa vĩnh viễn)
   createdAt    DateTime    @default(now())
   updatedAt    DateTime    @updatedAt
 

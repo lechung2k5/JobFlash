@@ -85,6 +85,66 @@ export class JobsService {
       });
     });
 
+    // Bắn thông báo realtime tới Web Admin để lưu và hiển thị hóa đơn mới tức thì
+    try {
+      const dateStr = job.createdAt.toISOString().slice(0, 10);
+      const hours = job.createdAt.getHours().toString().padStart(2, '0');
+      const mins = job.createdAt.getMinutes().toString().padStart(2, '0');
+      const categoryDisplayName: Record<string, string> = {
+        'van-chuyen': 'Vận chuyển',
+        'sua-chua': 'Sửa chữa & Cứu hộ',
+        've-sinh-don-dep': 'Vệ sinh dọn dẹp',
+        'viec-nang': 'Bốc vác & Việc nặng',
+        'phuc-vu': 'Phục vụ sự kiện',
+        'cham-soc': 'Chăm sóc',
+        'chuyen-mon': 'Chuyên môn',
+        'khac': 'Việc khác',
+      };
+      this.realtimeGateway.notifyOrderCreated({
+        id: `#JF-${job.id.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}`,
+        rawId: job.id,
+        title: job.title,
+        category: categoryDisplayName[job.category] || job.category,
+        customerId: job.requesterId,
+        customerName: job.requester?.fullName || 'Khách hàng',
+        customerPhone: job.requester?.phone || '',
+        customerAvatar: job.requester?.avatarUrl || '',
+        workersNeeded: job.workersNeeded,
+        workersAccepted: 0,
+        address: job.address,
+        scheduledTime: `${hours}:${mins}, ${dateStr.split('-').reverse().join('/')}`,
+        dateStr,
+        totalWage: Number(job.totalWage),
+        wagePerWorker: Number(job.wagePerWorker),
+        paymentMethod: (() => {
+          const raw = String(job.paymentMethod || '').toUpperCase().trim();
+          if (raw === 'CASH' || raw === 'TIỀN MẶT' || raw === 'TIEN_MAT') return 'TIỀN MẶT';
+          if (raw === 'WALLET' || raw.includes('JOBFLASH')) return 'VÍ JOBFLASH';
+          if (
+            raw === 'CARD' ||
+            raw === 'CREDIT_CARD' ||
+            raw === 'ATM_NAPAS' ||
+            raw === 'E_WALLET' ||
+            raw.includes('THẺ') ||
+            raw.includes('CARD') ||
+            raw.includes('MOMO') ||
+            raw.includes('ZALO') ||
+            raw.includes('VNPAY') ||
+            raw.includes('VISA') ||
+            raw.includes('MASTER')
+          ) {
+            return 'THẺ / VÍ LIÊN KẾT';
+          }
+          return raw || 'TIỀN MẶT';
+        })(),
+        status: JobStatus.FINDING_WORKERS,
+        createdAt: job.createdAt.toISOString(),
+      });
+      this.realtimeGateway.notifyOrdersUpdated();
+    } catch (err) {
+      console.warn('[JobsService] Lỗi thông báo realtime hóa đơn mới tới Admin:', err);
+    }
+
     // Tìm các thợ đang Online phù hợp và bắn thông báo Realtime qua Socket.io
     let eligibleWorkers: any[] = [];
     try {

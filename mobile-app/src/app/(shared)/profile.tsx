@@ -46,6 +46,7 @@ const getImagePicker = () => {
 };
 import { useAuthStore } from '../../store/useAuthStore';
 import { JobFlashAPI } from '../../services/apiClient';
+import { SocketClient } from '../../services/socketClient';
 import GlassBottomBar from '../../components/GlassBottomBar';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -276,6 +277,11 @@ export default function ProfileScreen() {
                     style: 'destructive',
                     onPress: async () => {
                         try {
+                            const curUser = useAuthStore.getState().user;
+                            if (curUser?.id) {
+                                SocketClient.emit('user:logout', { userId: curUser.id });
+                            }
+                            SocketClient.disconnect();
                             await logout();
                             await AsyncStorage.removeItem('jobflash-auth-storage');
                         } catch {}
@@ -450,38 +456,6 @@ export default function ProfileScreen() {
                                     </View>
                                 </View>
                             </View>
-
-                            {/* Nút chuyển đổi vai trò nhanh giữa Thợ và Người thuê */}
-                            <TouchableOpacity
-                                activeOpacity={0.85}
-                                onPress={async () => {
-                                    const nextRole = isWorker ? 'requester' : 'worker';
-                                    try {
-                                        await JobFlashAPI.users.switchRole(nextRole);
-                                    } catch {}
-                                    setRole(nextRole);
-                                    router.replace(nextRole === 'worker' ? '/(worker)' : '/(requester)');
-                                }}
-                                style={{
-                                    marginTop: 14,
-                                    paddingTop: 12,
-                                    borderTopWidth: 1,
-                                    borderColor: colors.border,
-                                    flexDirection: 'row',
-                                    alignItems: 'center',
-                                    justifyContent: 'space-between',
-                                }}
-                            >
-                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
-                                    <RefreshCw size={16} color={isWorker ? colors.primary : colors.secondary} />
-                                    <Text style={{ fontSize: 13, fontWeight: '700', color: isWorker ? colors.primary : colors.secondary }}>
-                                        {isWorker
-                                            ? (language === 'vi' ? 'Chuyển sang chế độ Người thuê' : 'Switch to Requester Mode')
-                                            : (language === 'vi' ? 'Chuyển sang chế độ Đối tác Thợ' : 'Switch to Worker Mode')}
-                                    </Text>
-                                </View>
-                                <ChevronRight size={16} color={colors.textSecondary} />
-                            </TouchableOpacity>
                         </View>
                     </View>
 

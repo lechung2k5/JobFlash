@@ -68,7 +68,11 @@ async function request<T>(endpoint: string, options: RequestInit = {}): Promise<
 
   if (!response.ok) {
     const errorMsg = data?.message || `Lỗi yêu cầu: ${response.status}`;
-    throw new Error(Array.isArray(errorMsg) ? errorMsg.join(', ') : errorMsg);
+    const err: any = new Error(Array.isArray(errorMsg) ? errorMsg.join(', ') : errorMsg);
+    err.status = response.status;
+    err.code = data?.code;
+    err.data = data;
+    throw err;
   }
 
   return data as T;

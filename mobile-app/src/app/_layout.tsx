@@ -59,6 +59,10 @@ function AppNavigator() {
         if (!currentUserId) return;
         SocketClient.emit('user:join', { userId: currentUserId });
 
+        const offConnect = SocketClient.on('connect', () => {
+            SocketClient.emit('user:join', { userId: currentUserId });
+        });
+
         const offCall = SocketClient.on(`call_signal_${currentUserId}`, (payload: any) => {
             if (!payload?.signal || payload.fromUserId === currentUserId) return;
             if (payload.signal.type === 'offer') {
@@ -76,8 +80,27 @@ function AppNavigator() {
             }
         });
 
+        const offForceLogout = SocketClient.on('user:force_logout', (payload: any) => {
+            SocketClient.disconnect();
+            useAuthStore.getState().logout();
+            router.replace({
+                pathname: '/(auth)/login',
+                params: {
+                    locked: '1',
+                    phone: payload?.phone || '',
+                    role: payload?.role || '',
+                    reason: payload?.reason || 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+                    lockedUntil: payload?.lockedUntil || '',
+                    isPermanent: payload?.isPermanent ? '1' : '0',
+                    walletBalance: String(payload?.walletBalance || 0),
+                },
+            });
+        });
+
         return () => {
+            offConnect();
             offCall();
+            offForceLogout();
         };
     }, [currentUserId, router]);
 

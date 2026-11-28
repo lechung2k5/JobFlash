@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException } from '@nestjs/common';
+import { Injectable, BadRequestException, HttpException, HttpStatus } from '@nestjs/common';
 import { JwtService } from '@nestjs/jwt';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { SendOtpDto, VerifyOtpDto } from './dto/auth.dto.js';
@@ -90,6 +90,40 @@ export class AuthService {
         },
         include: { workerProfile: true, wallet: true },
       });
+    }
+
+    // Kiểm tra trạng thái khóa tài khoản
+    const rawLocks: any[] = await this.prisma.$queryRawUnsafe(
+      `SELECT "status", "lockReason", "lockedUntil" FROM "users" WHERE "id" = $1`,
+      user.id,
+    );
+    const lockInfo = rawLocks?.[0];
+    const currentStatus = lockInfo?.status || user.status;
+
+    if (currentStatus === UserStatus.BANNED || currentStatus === 'LOCKED') {
+      const lockedUntil = lockInfo?.lockedUntil ? new Date(lockInfo.lockedUntil) : null;
+      if (lockedUntil && lockedUntil.getTime() <= Date.now()) {
+        // Hết thời hạn tạm khóa -> tự động mở lại
+        await this.prisma.$executeRawUnsafe(
+          `UPDATE "users" SET "status" = 'ACTIVE', "lockReason" = NULL, "lockedUntil" = NULL, "updatedAt" = NOW() WHERE "id" = $1`,
+          user.id,
+        );
+      } else {
+        throw new HttpException(
+          {
+            statusCode: HttpStatus.FORBIDDEN,
+            message: 'Tài khoản của bạn hiện đang bị khóa.',
+            code: 'ACCOUNT_LOCKED',
+            phone: user.phone,
+            role: user.role === UserRole.WORKER ? 'WORKER' : 'CUSTOMER',
+            reason: lockInfo?.lockReason || 'Vi phạm điều khoản dịch vụ JobFlash',
+            lockedUntil: lockedUntil ? lockedUntil.toISOString() : null,
+            isPermanent: !lockedUntil,
+            walletBalance: Number(user.wallet?.depositBalance || 0),
+          },
+          HttpStatus.FORBIDDEN,
+        );
+      }
     }
 
     // Nếu người dùng chọn vai trò cụ thể khi đăng nhập (worker hoặc requester):

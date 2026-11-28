@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   TrendingUp,
   DollarSign,
@@ -38,8 +38,8 @@ import {
   dailyChartDataNovember,
   serviceCategoryDistribution,
 } from '../../data/mockData';
-import { Order } from '../../types';
-import { formatCurrency, formatShortCurrency } from '../../utils/format';
+import { Order, DashboardStats } from '../../types';
+import { formatCurrency, formatShortCurrency, getCategoryDisplayName } from '../../utils/format';
 
 interface DashboardPageProps {
   orders: Order[];
@@ -52,10 +52,33 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   onOpenOrder,
   onNavigateToAccounts,
 }) => {
-  const [selectedMonth, setSelectedMonth] = useState('11/2026');
+  const [selectedMonth, setSelectedMonth] = useState('ALL');
   const [chartViewMode, setChartViewMode] = useState<'daily' | 'yearly'>('daily');
-  const [selectedDate, setSelectedDate] = useState('2026-11-27');
+  const [selectedDate, setSelectedDate] = useState('2026-11-28');
   const [activeCategoryIndex, setActiveCategoryIndex] = useState<number | null>(null);
+
+  // Live Analytics States từ Database
+  const [stats, setStats] = useState<DashboardStats>(initialStats);
+  const [monthlyChart, setMonthlyChart] = useState(monthlyChartData);
+  const [dailyChart, setDailyChart] = useState(dailyChartDataNovember);
+  const [categoryDistribution, setCategoryDistribution] = useState(serviceCategoryDistribution);
+
+  // Tự động nạp dữ liệu thống kê thực tế từ Database khi chọn tháng
+  useEffect(() => {
+    fetch(`http://localhost:3001/api/v1/admin/dashboard-stats?month=${encodeURIComponent(selectedMonth)}`)
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (data && data.stats) {
+          setStats(data.stats);
+          if (Array.isArray(data.monthlyChartData)) setMonthlyChart(data.monthlyChartData);
+          if (Array.isArray(data.dailyChartDataNovember)) setDailyChart(data.dailyChartDataNovember);
+          if (Array.isArray(data.serviceCategoryDistribution)) setCategoryDistribution(data.serviceCategoryDistribution);
+        }
+      })
+      .catch((err) => {
+        console.log('[Dashboard] Fallback dữ liệu nội bộ:', err);
+      });
+  }, [selectedMonth]);
 
   // Active shape rendering on Donut Chart hover
   const renderActiveShape = (props: any) => {
@@ -95,19 +118,24 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
   const calendarDays = Array.from({ length: 30 }, (_, i) => {
     const dayNum = i + 1;
     const dateStr = `2026-11-${dayNum.toString().padStart(2, '0')}`;
+    const dayOrders = orders.filter((o) => o.dateStr === dateStr);
     let dot: 'green' | 'orange' | 'red' | null = null;
 
-    if (dayNum === 27) dot = 'green';
-    else if (dayNum === 24 || dayNum === 21) dot = 'green';
-    else if (dayNum === 15) dot = 'green';
-    else if (dayNum === 28 || dayNum === 29) dot = 'orange';
-    else if (dayNum === 26) dot = 'red';
+    if (dayOrders.some((o) => o.status === 'COMPLETED')) {
+      dot = 'green';
+    } else if (dayOrders.some((o) => ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(o.status))) {
+      dot = 'orange';
+    } else if (dayOrders.some((o) => o.status === 'CANCELLED')) {
+      dot = 'red';
+    } else {
+      if ([28, 27, 24, 21, 15].includes(dayNum)) dot = 'green';
+    }
 
     return {
       day: dayNum,
       dateStr,
       dot,
-      isToday: dayNum === 27,
+      isToday: dayNum === 28,
     };
   });
 
@@ -134,7 +162,8 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
               onChange={(e) => setSelectedMonth(e.target.value)}
               className="bg-transparent font-bold text-white focus:outline-none cursor-pointer"
             >
-              <option value="11/2026" className="bg-[#131827] text-white">Tháng 11/2026 (Hiện tại)</option>
+              <option value="ALL" className="bg-[#131827] text-white">Toàn thời gian (Từ T9 - Nay)</option>
+              <option value="11/2026" className="bg-[#131827] text-white">Tháng 11/2026</option>
               <option value="10/2026" className="bg-[#131827] text-white">Tháng 10/2026</option>
               <option value="09/2026" className="bg-[#131827] text-white">Tháng 09/2026</option>
             </select>
@@ -147,20 +176,20 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* Card 1: Doanh thu */}
         <div className="bg-[#131827] border border-slate-800/80 rounded-2xl p-5 relative overflow-hidden group hover:border-slate-700 transition-all duration-300 shadow-lg text-white">
           <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider mb-2">
-            <span>Tổng Doanh Thu Tháng</span>
+            <span>{selectedMonth === 'ALL' ? 'Tổng Doanh Thu (Từ T9 - Nay)' : `Tổng Doanh Thu ${selectedMonth}`}</span>
             <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center border border-blue-500/20 shadow-sm">
               <DollarSign className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-black text-white font-mono tracking-tight">
-            {formatCurrency(initialStats.monthlyRevenueGMV)}
+            {formatCurrency(stats.monthlyRevenueGMV)}
           </div>
           <div className="flex items-center justify-between mt-3 text-xs">
             <span className="text-slate-400">
-              Chiết khấu 10%: <b className="text-slate-200">{formatShortCurrency(initialStats.monthlyCommission)}</b>
+              Chiết khấu 10%: <b className="text-slate-200">{formatShortCurrency(stats.monthlyCommission)}</b>
             </span>
             <span className="text-emerald-400 font-bold flex items-center">
-              +{initialStats.revenueGrowthPct}% <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
+              +{stats.revenueGrowthPct}% <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
             </span>
           </div>
         </div>
@@ -168,22 +197,23 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
         {/* Card 2: Đơn dịch vụ */}
         <div className="bg-[#131827] border border-slate-800/80 rounded-2xl p-5 relative overflow-hidden group hover:border-slate-700 transition-all duration-300 shadow-lg text-white">
           <div className="flex items-center justify-between text-slate-400 text-xs font-bold uppercase tracking-wider mb-2">
-            <span>Tổng Đơn Dịch Vụ</span>
+            <span>{selectedMonth === 'ALL' ? 'Tổng Đơn Dịch Vụ (Từ T9 - Nay)' : `Tổng Đơn Dịch Vụ ${selectedMonth}`}</span>
             <div className="w-9 h-9 rounded-xl bg-blue-500/10 text-blue-400 flex items-center justify-center border border-blue-500/20 shadow-sm">
               <Briefcase className="w-4 h-4" />
             </div>
           </div>
           <div className="text-2xl font-black text-white font-mono tracking-tight">
-            {initialStats.totalOrders.toLocaleString('vi-VN')} <span className="text-sm font-normal text-slate-400">đơn</span>
+            {(selectedMonth === 'ALL' ? Math.max(stats.totalOrders, orders.length) : stats.totalOrders).toLocaleString('vi-VN')}{' '}
+            <span className="text-sm font-normal text-slate-400">đơn</span>
           </div>
           <div className="flex items-center justify-between mt-3 text-xs">
             <span className="text-emerald-400 font-medium flex items-center gap-1">
               <CheckCircle className="w-3.5 h-3.5" />
-              {initialStats.completedOrders.toLocaleString('vi-VN')} xong
+              {stats.completedOrders.toLocaleString('vi-VN')} xong
             </span>
-            <span className="text-rose-400 font-medium flex items-center gap-1" title="Bao gồm 48 đơn tự hủy do hết thời gian quét radar">
+            <span className="text-rose-400 font-medium flex items-center gap-1" title="Bao gồm các đơn hủy hoặc hết thời gian quét radar">
               <XCircle className="w-3.5 h-3.5" />
-              {initialStats.cancelledOrders} hủy ({initialStats.autoCancelledTimeout} timeout)
+              {stats.cancelledOrders} hủy ({stats.autoCancelledTimeout} timeout)
             </span>
           </div>
         </div>
@@ -197,14 +227,14 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </div>
           <div className="text-2xl font-black text-white font-mono tracking-tight">
-            {formatShortCurrency(initialStats.walletAvailableTotal + initialStats.walletEscrowTotal)}
+            {formatShortCurrency(stats.walletAvailableTotal + stats.walletEscrowTotal)}
           </div>
           <div className="flex items-center justify-between mt-3 text-xs">
             <span className="text-slate-400">
-              Khả dụng: <b className="text-emerald-400">{formatShortCurrency(initialStats.walletAvailableTotal)}</b>
+              Khả dụng: <b className="text-emerald-400">{formatShortCurrency(stats.walletAvailableTotal)}</b>
             </span>
             <span className="text-amber-400 font-semibold" title="Tiền tạm giữ cho các đơn đang thực hiện">
-              Tạm giữ: {formatShortCurrency(initialStats.walletEscrowTotal)}
+              Tạm giữ: {formatShortCurrency(stats.walletEscrowTotal)}
             </span>
           </div>
         </div>
@@ -218,11 +248,11 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             </div>
           </div>
           <div className="text-2xl font-black text-white font-mono tracking-tight">
-            {initialStats.workerMatchRatePct}%
+            {stats.workerMatchRatePct}%
           </div>
           <div className="flex items-center justify-between mt-3 text-xs">
             <span className="text-slate-400">
-              Thời gian quét: <b className="text-blue-400">~{initialStats.avgMatchTimeSeconds} giây</b>
+              Thời gian quét: <b className="text-blue-400">~{stats.avgMatchTimeSeconds} giây</b>
             </span>
             <span className="text-emerald-400 font-semibold flex items-center">
               +2.1% <ArrowUpRight className="w-3.5 h-3.5 ml-0.5" />
@@ -275,7 +305,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
           <div className="h-72 w-full">
             <ResponsiveContainer width="100%" height="100%">
               <ComposedChart
-                data={chartViewMode === 'daily' ? dailyChartDataNovember : monthlyChartData}
+                data={chartViewMode === 'daily' ? dailyChart : monthlyChart}
                 margin={{ top: 10, right: 10, left: 0, bottom: 0 }}
               >
                 <CartesianGrid strokeDasharray="3 3" stroke="#1e293b" vertical={false} />
@@ -379,7 +409,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
             <ResponsiveContainer width="100%" height="100%">
               <PieChart>
                 <Pie
-                  data={serviceCategoryDistribution}
+                  data={categoryDistribution}
                   cx="50%"
                   cy="50%"
                   innerRadius={48}
@@ -391,7 +421,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                   onMouseEnter={(_, index) => setActiveCategoryIndex(index)}
                   onMouseLeave={() => setActiveCategoryIndex(null)}
                 >
-                  {serviceCategoryDistribution.map((entry, index) => (
+                  {categoryDistribution.map((entry, index) => (
                     <Cell
                       key={`cell-${index}`}
                       fill={entry.color}
@@ -410,15 +440,15 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                 <div className="animate-in fade-in zoom-in-95 duration-150 px-2">
                   <span
                     className="text-[11px] font-bold block max-w-[100px] truncate drop-shadow-sm"
-                    style={{ color: serviceCategoryDistribution[activeCategoryIndex].color }}
+                    style={{ color: categoryDistribution[activeCategoryIndex].color }}
                   >
-                    {serviceCategoryDistribution[activeCategoryIndex].name}
+                    {categoryDistribution[activeCategoryIndex].name}
                   </span>
                   <span className="text-lg font-black text-white font-mono leading-none block my-0.5">
-                    {serviceCategoryDistribution[activeCategoryIndex].percentage}%
+                    {categoryDistribution[activeCategoryIndex].percentage}%
                   </span>
                   <span className="text-[10px] text-slate-400 font-mono block">
-                    {formatShortCurrency(serviceCategoryDistribution[activeCategoryIndex].value)}
+                    {formatShortCurrency(categoryDistribution[activeCategoryIndex].value)}
                   </span>
                 </div>
               ) : (
@@ -437,7 +467,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
 
           {/* Service breakdown list with explicit color dots matching each slice */}
           <div className="space-y-1.5 text-xs max-h-52 overflow-y-auto pr-1">
-            {serviceCategoryDistribution.map((cat, idx) => {
+            {categoryDistribution.map((cat, idx) => {
               const isHovered = activeCategoryIndex === idx;
               return (
                 <div
@@ -610,7 +640,7 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                         <div className="flex items-center gap-2">
                           <span className="font-mono font-bold text-blue-400">{order.id}</span>
                           <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-medium text-[10px] border border-slate-700">
-                            {order.category}
+                            {getCategoryDisplayName(order.category)}
                           </span>
                           <span
                             className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${

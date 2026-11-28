@@ -1,4 +1,4 @@
-import { Controller, Get, Post, Patch, Param, Body, UnauthorizedException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Param, Body, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminService } from './admin.service.js';
 
@@ -32,6 +32,19 @@ export class AdminController {
   @ApiOperation({ summary: 'Thống kê tổng quan hệ thống JobFlash' })
   getStats() {
     return this.adminService.getDashboardStats();
+  }
+
+  @Get('dashboard-stats')
+  @ApiOperation({ summary: 'Thống kê chi tiết thực tế từ Database cho Dashboard JobFlash' })
+  getDashboardStatsDetailed(@Query('month') month?: string) {
+    return this.adminService.getDashboardAnalytics(month);
+  }
+
+  @Get('orders')
+  @ApiOperation({ summary: 'Danh sách các đơn hàng thực tế phục vụ Dashboard & Quản lý Hóa đơn' })
+  getAllOrders(@Query('limit') limit?: string) {
+    const limitNum = limit ? parseInt(limit, 10) : undefined;
+    return this.adminService.getAllOrders(limitNum);
   }
 
   @Get('kyc')
@@ -95,10 +108,19 @@ export class AdminController {
     return this.adminService.getAllUsers();
   }
 
-  @Get('orders')
-  @ApiOperation({ summary: 'Lấy toàn bộ danh sách đơn hàng JobFlash' })
-  getAllJobs() {
-    return this.adminService.getAllJobs();
+  @Post('users/:id/lock')
+  @ApiOperation({ summary: 'Khóa tài khoản người dùng kèm lý do và thời hạn' })
+  lockUser(
+    @Param('id') id: string,
+    @Body() body: { durationType?: string; lockedUntil?: string | null; reason: string },
+  ) {
+    return this.adminService.lockUser(id, body);
+  }
+
+  @Post('users/:id/unlock')
+  @ApiOperation({ summary: 'Mở khóa tài khoản người dùng' })
+  unlockUser(@Param('id') id: string) {
+    return this.adminService.unlockUser(id);
   }
 
   @Post('orders/:id/cancel')

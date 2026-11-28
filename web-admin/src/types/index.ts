@@ -43,6 +43,10 @@ export interface User {
   isOnline?: boolean;
   bankAccount?: BankAccount;
   workerKyc?: WorkerKyc;
+  lockReason?: string;
+  lockedUntil?: string | null;
+  activeOrdersCount?: number;
+  orders?: any[];
   createdAt: string;
 }
 
@@ -69,6 +73,7 @@ export interface AssignedWorker {
 
 export interface Order {
   id: string; // VD: #JF-20261127-01
+  rawId?: string;
   title: string;
   category: string; // Dọn dẹp, Bốc vác, Sửa chữa, Phục vụ sự kiện, Chăm sóc, Chuyên môn & Việc khác
   customerId: string;
@@ -97,6 +102,10 @@ export interface Order {
   workerCompensation?: number;
   rating?: number;
   ratingComment?: string;
+  acceptedAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  cancelledAt?: string;
   createdAt: string;
 }
 
