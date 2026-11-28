@@ -282,5 +282,14 @@ export const JobFlashAPI = {
         body: JSON.stringify({ amount, methodTitle }),
       });
     },
+    getTransactions: (limit?: number) => {
+      return request<any[]>(`/wallet/transactions${limit ? `?limit=${limit}` : ''}`);
+    },
+    triggerAutoSettlement: (workerId?: string) => {
+      return request<any>('/wallet/auto-settlement/run', {
+        method: 'POST',
+        body: JSON.stringify({ workerId }),
+      });
+    },
   },
 };

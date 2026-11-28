@@ -61,19 +61,25 @@ export class AuthService {
     });
 
     if (!user) {
+      const fixedRole = dto.role === 'worker' ? UserRole.WORKER : UserRole.REQUESTER;
+      const fixedActiveRole = dto.role === 'worker' ? 'worker' : 'requester';
       user = await this.prisma.user.create({
         data: {
           phone: cleanPhone,
           fullName: 'Người dùng mới',
-          role: UserRole.BOTH,
-          activeRole: dto.role || 'requester',
+          role: fixedRole,
+          activeRole: fixedActiveRole,
           status: UserStatus.ACTIVE,
-          workerProfile: {
-            create: {
-              isOnline: true,
-              ratingAvg: 5.0,
-            },
-          },
+          ...(fixedRole === UserRole.WORKER
+            ? {
+                workerProfile: {
+                  create: {
+                    isOnline: true,
+                    ratingAvg: 5.0,
+                  },
+                },
+              }
+            : {}),
           wallet: {
             create: {
               depositBalance: 0,
@@ -84,16 +90,44 @@ export class AuthService {
         },
         include: { workerProfile: true, wallet: true },
       });
-    } else if (dto.role && dto.role !== user.activeRole) {
-      user = await this.prisma.user.update({
-        where: { id: user.id },
-        data: { activeRole: dto.role },
-        include: { workerProfile: true, wallet: true },
-      });
     }
 
-    // Thời gian lưu Session: Người thuê việc (requester) = 1 THÁNG (30 ngày), Thợ = 7 ngày
-    const effectiveRole = dto.role || user.activeRole;
+    // Nếu người dùng chọn vai trò cụ thể khi đăng nhập (worker hoặc requester):
+    const requestedRole = dto.role === 'worker' ? 'worker' : dto.role === 'requester' ? 'requester' : null;
+    let effectiveRole = requestedRole || user.activeRole || (user.role === UserRole.WORKER ? 'worker' : 'requester');
+
+    if (requestedRole && (user.activeRole !== requestedRole || (requestedRole === 'worker' && !user.workerProfile))) {
+      user = await this.prisma.user.update({
+        where: { id: user.id },
+        data: {
+          activeRole: requestedRole,
+          ...(requestedRole === 'worker' && user.role === UserRole.REQUESTER ? { role: UserRole.BOTH } : {}),
+          ...(requestedRole === 'worker' && !user.workerProfile
+            ? {
+                workerProfile: {
+                  create: {
+                    isOnline: true,
+                    ratingAvg: 5.0,
+                    preferredCategories: [
+                      'van-chuyen',
+                      've-sinh-don-dep',
+                      'viec-nang',
+                      'sua-chua',
+                      'phuc-vu',
+                      'cham-soc',
+                      'chuyen-mon',
+                      'khac',
+                    ],
+                  },
+                },
+              }
+            : {}),
+        },
+        include: { workerProfile: true, wallet: true },
+      });
+      effectiveRole = requestedRole;
+    }
+
     const isRequester = effectiveRole === 'requester';
     const expiresIn = isRequester ? '30d' : '7d';
 
@@ -108,7 +142,7 @@ export class AuthService {
       expiresIn,
     });
 
-    const isDebtLocked = user.status === UserStatus.DEBT_LOCKED;
+    const isDebtLocked = false;
 
     return {
       accessToken,
@@ -121,6 +155,7 @@ export class AuthService {
         address: user.address,
         gender: user.gender,
         dateOfBirth: user.dateOfBirth,
+        role: user.role,
         activeRole: effectiveRole,
         avatarUrl: user.avatarUrl,
         status: user.status,

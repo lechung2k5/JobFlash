@@ -226,30 +226,13 @@ export default function JobHistoryScreen() {
                 </View>
 
                 <ScrollView contentContainerStyle={{ padding: 16, paddingBottom: 110, gap: 14 }} showsVerticalScrollIndicator={false}>
-                    {/* Chuyển vai trò xem lịch sử */}
-                    <View style={{ flexDirection: 'row', backgroundColor: colors.surfaceContainer, borderRadius: 14, padding: 4, gap: 4 }}>
-                        {(['requester', 'worker'] as RoleTab[]).map((r) => {
-                            const active = roleTab === r;
-                            return (
-                                <TouchableOpacity
-                                    key={r}
-                                    onPress={() => setRoleTab(r)}
-                                    style={{
-                                        flex: 1,
-                                        paddingVertical: 10,
-                                        borderRadius: 10,
-                                        backgroundColor: active ? colors.surface : 'transparent',
-                                        alignItems: 'center',
-                                    }}
-                                >
-                                    <Text style={{ fontSize: 13, fontWeight: '800', color: active ? colors.primary : colors.textSecondary }}>
-                                        {r === 'requester'
-                                            ? (language === 'vi' ? 'Đơn đã thuê' : 'Client Orders')
-                                            : (language === 'vi' ? 'Ca đã nhận' : 'Worker Gigs')}
-                                    </Text>
-                                </TouchableOpacity>
-                            );
-                        })}
+                    {/* Vai trò lịch sử cố định theo tài khoản */}
+                    <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', paddingHorizontal: 4 }}>
+                        <Text style={{ fontSize: 13, fontWeight: '700', color: colors.textSecondary }}>
+                            {roleTab === 'worker'
+                                ? (language === 'vi' ? 'Lịch sử ca làm việc dành cho Thợ' : 'Worker Gigs History')
+                                : (language === 'vi' ? 'Lịch sử đơn đăng việc của Người thuê' : 'Client Orders History')}
+                        </Text>
                     </View>
 
                     {/* Thẻ thống kê tổng quan */}

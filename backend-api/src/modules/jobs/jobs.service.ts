@@ -466,9 +466,9 @@ export class JobsService {
         },
       });
 
-      if (!worker || worker.status === UserStatus.DEBT_LOCKED) {
+      if (!worker || worker.status === UserStatus.BANNED) {
         throw new ForbiddenException(
-          'Tài khoản của bạn đang bị khóa do nợ phí hoa hồng 10%. Vui lòng thanh toán để mở khóa nhận việc.',
+          'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ hỗ trợ.',
         );
       }
 
@@ -685,10 +685,10 @@ export class JobsService {
           where: { userId: assignment.workerId },
           create: {
             userId: assignment.workerId,
-            depositBalance: netEarnings,
+            earningsBalance: netEarnings,
           },
           update: {
-            depositBalance: { increment: netEarnings },
+            earningsBalance: { increment: netEarnings },
           },
         });
 
@@ -742,15 +742,8 @@ export class JobsService {
         },
       });
 
-      // Nếu nợ vượt quá hạn mức cho phép -> Khóa tài khoản DEBT_LOCKED
-      let isLocked = false;
-      if (newDebt > debtLimit) {
-        await tx.user.update({
-          where: { id: assignment.workerId },
-          data: { status: UserStatus.DEBT_LOCKED },
-        });
-        isLocked = true;
-      }
+      // Phí 10% được hệ thống ghi nhận vào lịch sử và tự động khấu trừ khi rút tiền / quyết toán
+      const isLocked = false;
 
       return {
         success: true,

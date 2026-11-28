@@ -1,9 +1,9 @@
 import React, { useState, useEffect, useMemo } from 'react';
-import { View, Text, TouchableOpacity, ScrollView, Alert, Modal, Image } from 'react-native';
+import { View, Text, TouchableOpacity, ScrollView, Alert, Modal, Image, TextInput, ActivityIndicator } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
-import { ArrowLeft, Wallet, AlertCircle, ArrowUpRight, ArrowDownLeft, QrCode, CheckCircle2, X } from 'lucide-react-native';
+import { ArrowLeft, Wallet, AlertCircle, ArrowUpRight, ArrowDownLeft, QrCode, CheckCircle2, X, Zap, Clock, ArrowDownToLine, Building2 } from 'lucide-react-native';
 import GlassBottomBar from '../../components/GlassBottomBar';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -15,11 +15,15 @@ export default function WorkerWalletScreen() {
     const { t, language } = useI18n();
 
     const [debtBalance, setDebtBalance] = useState(0);
-    const [debtLimit, setDebtLimit] = useState(200000);
+    const [cashCommissionDebt, setCashCommissionDebt] = useState(0);
     const [depositBalance, setDepositBalance] = useState(0);
+    const [earningsBalance, setEarningsBalance] = useState(0);
     const [totalEarnings, setTotalEarnings] = useState(0);
+    const [todayEarnings, setTodayEarnings] = useState(0);
+    const [todayJobsCount, setTodayJobsCount] = useState(0);
+    const [totalCommission, setTotalCommission] = useState(0);
+    const [netEarnings, setNetEarnings] = useState(0);
     const [completedJobsCount, setCompletedJobsCount] = useState(0);
-    const [isDebtLocked, setIsDebtLocked] = useState(false);
     const [showQrModal, setShowQrModal] = useState(false);
     const [settling, setSettling] = useState(false);
     const [visibleCount, setVisibleCount] = useState(10);
@@ -37,23 +41,75 @@ export default function WorkerWalletScreen() {
         paymentMethod: string;
     }>>([]);
 
+    const [showWithdrawModal, setShowWithdrawModal] = useState(false);
+    const [withdrawAmount, setWithdrawAmount] = useState('');
+    const [withdrawTarget, setWithdrawTarget] = useState<'JOBFLASH_WALLET' | 'BANK'>('JOBFLASH_WALLET');
+    const [isWithdrawing, setIsWithdrawing] = useState(false);
+    const [bankInfo, setBankInfo] = useState('Tài khoản ngân hàng / Ví liên kết mặc định');
+
     const loadWallet = () => {
         JobFlashAPI.wallet
             .getMyWallet()
             .then((data) => {
                 if (!data) return;
                 const debt = Number(data.debtBalance || 0);
+                const cashDebt = Number(data.cashCommissionDebt ?? data.debtBalance ?? 0);
                 const limit = Number(data.debtLimit || 200000);
-                setDebtBalance(debt);
-                setDebtLimit(limit);
-                setDepositBalance(Number(data.depositBalance || 0));
-                setTotalEarnings(Number(data.totalEarnings || 0));
-                setCompletedJobsCount(Number(data.completedJobsCount || 0));
-                setIsDebtLocked(debt > limit || data.userStatus === 'DEBT_LOCKED');
+                const earnings = Number(data.totalEarnings || 0);
+                const todayEarn = Number(data.todayEarnings || 0);
+                const todayJobs = Number(data.todayJobsCount || 0);
+                const commission = Number(data.totalCommission || Math.round(earnings * 0.1));
+                const net = Number(data.netEarnings || Math.max(0, earnings - commission));
+                const deposit = Number(data.depositBalance || 0);
+                const earningsBal = Number(data.earningsBalance ?? 0);
 
+                setDebtBalance(debt);
+                setCashCommissionDebt(cashDebt);
+                setDepositBalance(deposit);
+                setEarningsBalance(earningsBal);
+                setTotalEarnings(earnings);
+                setTodayEarnings(todayEarn);
+                setTodayJobsCount(todayJobs);
+                setTotalCommission(commission);
+                setNetEarnings(net);
+                setCompletedJobsCount(Number(data.completedJobsCount || 0));
+
+                if (data?.user?.workerProfile?.bankAccountNumber) {
+                    const profile = data.user.workerProfile;
+                    setBankInfo(`${profile.bankName || 'Ngân hàng'} - ${profile.bankAccountNumber} (${profile.bankAccountHolder || data.user.fullName || 'Chính chủ'})`);
+                }
+
+                const txItems: any[] = [];
+                if (Array.isArray(data.transactions)) {
+                    data.transactions.forEach((tx: any) => {
+                        if (tx.type === 'AUTO_SETTLEMENT') {
+                            txItems.push({
+                                title: language === 'vi' ? 'Quyết toán tự động qua ngày' : 'Daily Auto-Settlement',
+                                time: new Date(tx.createdAt).toLocaleString('vi-VN'),
+                                rawCreatedAt: tx.createdAt,
+                                amount: `-${Number(tx.netAmount || 0).toLocaleString('vi-VN')} đ`,
+                                isPlus: false,
+                                commission: Number(tx.feeDeducted || 0) > 0 ? `-${Number(tx.feeDeducted).toLocaleString('vi-VN')} đ` : '',
+                                status: 'PAID',
+                                paymentMethod: 'ONLINE',
+                            });
+                        } else if (tx.type === 'WITHDRAW') {
+                            txItems.push({
+                                title: language === 'vi' ? 'Rút tiền về ví/ngân hàng' : 'Withdrawal',
+                                time: new Date(tx.createdAt).toLocaleString('vi-VN'),
+                                rawCreatedAt: tx.createdAt,
+                                amount: `-${Number(tx.netAmount || 0).toLocaleString('vi-VN')} đ`,
+                                isPlus: false,
+                                commission: Number(tx.feeDeducted || 0) > 0 ? `-${Number(tx.feeDeducted).toLocaleString('vi-VN')} đ` : '',
+                                status: 'PAID',
+                                paymentMethod: 'ONLINE',
+                            });
+                        }
+                    });
+                }
                 if (Array.isArray(data.debtLogs)) {
-                    setTransactions(
-                        data.debtLogs.map((log: any) => ({
+                    data.debtLogs.forEach((log: any) => {
+                        txItems.push({
                             title: log.job?.title || (language === 'vi' ? 'Ca làm việc hoàn thành' : 'Completed Gig'),
                             time: new Date(log.createdAt).toLocaleString('vi-VN'),
                             rawCreatedAt: log.createdAt,
@@ -62,9 +118,11 @@ export default function WorkerWalletScreen() {
                             commission: `-${Number(log.commissionAmount || 0).toLocaleString('vi-VN')} đ`,
                             status: log.status,
                             paymentMethod: (log.paymentMethod || 'CASH').toUpperCase(),
-                        }))
-                    );
+                        });
+                    });
                 }
+                txItems.sort((a, b) => new Date(b.rawCreatedAt).getTime() - new Date(a.rawCreatedAt).getTime());
+                setTransactions(txItems);
             })
             .catch(() => {});
     };
@@ -119,6 +177,44 @@ export default function WorkerWalletScreen() {
         }
     };
 
+    const handleConfirmWithdraw = async () => {
+        const amountNum = parseInt(withdrawAmount.replace(/\D/g, ''), 10);
+        if (!amountNum || amountNum < 10000) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Số tiền rút tối thiểu là 10.000 đ' : 'Minimum withdrawal is 10,000 đ');
+            return;
+        }
+        if (amountNum > actualWithdrawable) {
+            Alert.alert(t('common.error'), language === 'vi' ? 'Số tiền rút không được vượt quá số tiền thực tế khả dụng' : 'Amount exceeds available balance');
+            return;
+        }
+        setIsWithdrawing(true);
+        try {
+            const destTitle = withdrawTarget === 'JOBFLASH_WALLET' ? 'Ví JobFlash' : bankInfo;
+            const res = await JobFlashAPI.wallet.withdraw(amountNum, destTitle, '123456');
+            setShowWithdrawModal(false);
+            loadWallet();
+            Alert.alert(
+                t('common.success'),
+                res?.message || (language === 'vi' ? `Đã gửi yêu cầu rút thành công ${amountNum.toLocaleString('vi-VN')} đ!` : 'Withdrawal successful!')
+            );
+        } catch (e: any) {
+            Alert.alert(t('common.error'), e?.message || (language === 'vi' ? 'Lỗi khi rút tiền, vui lòng thử lại sau.' : 'Withdrawal failed.'));
+        } finally {
+            setIsWithdrawing(false);
+        }
+    };
+
+    // Số tiền thực tế được rút về ví = (Thù lao Online chưa rút) - (Phí dịch vụ 10% tiền mặt cần nộp)
+    const actualWithdrawable = Math.max(0, earningsBalance - cashCommissionDebt);
+
+    // Tự động khấu trừ phần thu nhập Online gộp và phí dịch vụ nếu đã rút số tiền tương ứng
+    const remainingGross = earningsBalance > 0
+        ? (earningsBalance >= netEarnings ? totalEarnings : Math.round(earningsBalance / 0.9))
+        : 0;
+    const remainingOnlineFee = earningsBalance > 0
+        ? (earningsBalance >= netEarnings ? (totalCommission || Math.round(totalEarnings * 0.1)) : (remainingGross - earningsBalance))
+        : 0;
+
     return (
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
             <View style={{ flex: 1, position: 'relative' }}>
@@ -154,63 +250,7 @@ export default function WorkerWalletScreen() {
                         <View style={{ width: 24 }} />
                     </View>
 
-                    {/* Cảnh báo nợ hoa hồng 10% */}
                     <View style={{ padding: 16 }}>
-                        <View
-                            style={{
-                                padding: 16,
-                                borderRadius: 20,
-                                backgroundColor: isDebtLocked ? '#fef2f2' : colors.surfaceContainer,
-                                borderWidth: 1.5,
-                                borderColor: isDebtLocked ? colors.error : colors.border,
-                                marginBottom: 16,
-                            }}
-                        >
-                            <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
-                                <View style={{ flex: 1, paddingRight: 12 }}>
-                                    <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 4 }}>
-                                        <AlertCircle size={16} color={isDebtLocked ? colors.error : colors.primary} />
-                                        <Text style={{ marginLeft: 6, fontSize: 13, fontWeight: '700', color: isDebtLocked ? colors.error : colors.primary }}>
-                                            {t('wallet.debtBalanceLabel')}
-                                        </Text>
-                                    </View>
-                                    <Text style={{ fontSize: 26, fontWeight: '800', color: colors.text }}>
-                                        {debtBalance.toLocaleString('vi-VN')} {t('common.currency')}
-                                    </Text>
-                                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 4 }}>
-                                        {t('wallet.debtLimitLabel')}: {debtLimit.toLocaleString('vi-VN')} {t('common.currency')}
-                                    </Text>
-                                </View>
-
-                                {debtBalance > 0 && (
-                                    <TouchableOpacity
-                                        activeOpacity={0.88}
-                                        onPress={() => setShowQrModal(true)}
-                                        style={[
-                                            {
-                                                paddingHorizontal: 14,
-                                                paddingVertical: 10,
-                                                borderRadius: 14,
-                                                backgroundColor: colors.primary,
-                                                flexDirection: 'row',
-                                                alignItems: 'center',
-                                            },
-                                            shadows.card,
-                                        ]}
-                                    >
-                                        <QrCode size={16} color={colors.onPrimary} />
-                                        <Text style={{ color: colors.onPrimary, fontSize: 12, fontWeight: '700', marginLeft: 6 }}>
-                                            {t('wallet.payNowBtn')}
-                                        </Text>
-                                    </TouchableOpacity>
-                                )}
-                            </View>
-
-                            <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 12, lineHeight: 18 }}>
-                                {t('wallet.platformFeeNotice')}
-                            </Text>
-                        </View>
-
                         {/* Thẻ Thu nhập & Rút tiền */}
                         <LinearGradient
                             colors={gradients.worker}
@@ -226,39 +266,154 @@ export default function WorkerWalletScreen() {
                         >
                             <Text style={{ fontSize: 13, color: '#fce7f3', fontWeight: '600' }}>
                                 {language === 'vi'
-                                    ? `Tổng thu nhập (${completedJobsCount} ca hoàn thành)`
-                                    : `Total Earnings (${completedJobsCount} completed)`}
+                                    ? (actualWithdrawable > 0 || cashCommissionDebt > 0
+                                        ? `Tổng thu nhập (${completedJobsCount} ca hoàn thành)`
+                                        : 'Tổng thu nhập (Đã rút hết về ví)')
+                                    : (actualWithdrawable > 0 || cashCommissionDebt > 0
+                                        ? `Total Earnings (${completedJobsCount} completed)`
+                                        : 'Total Earnings (Fully Withdrawn)')}
                             </Text>
-                            <Text style={{ fontSize: 32, fontWeight: '800', color: '#ffffff', marginTop: 4 }}>
-                                {totalEarnings.toLocaleString('vi-VN')} {t('common.currency')}
+                            <Text style={{ fontSize: 32, fontWeight: '800', color: '#ffffff', marginTop: 3 }}>
+                                {remainingGross.toLocaleString('vi-VN')} {t('common.currency')}
                             </Text>
-                            <Text style={{ fontSize: 12, color: '#fce7f3', fontWeight: '700', marginTop: 4 }}>
-                                {language === 'vi'
-                                    ? `Số dư có thể rút (từ đơn Online): ${depositBalance.toLocaleString('vi-VN')} đ`
-                                    : `Withdrawable Balance (Online gigs): ${depositBalance.toLocaleString('vi-VN')} đ`}
-                            </Text>
-                            {debtBalance > 0 && (
-                                <Text style={{ fontSize: 11, color: '#fde68a', fontWeight: '600', marginTop: 3 }}>
-                                    {language === 'vi'
-                                        ? `* Phí dịch vụ còn nợ (${debtBalance.toLocaleString('vi-VN')} đ) sẽ tự động trừ vào tiền rút.`
-                                        : `* Pending service fee (${debtBalance.toLocaleString('vi-VN')} đ) will be deducted upon withdrawal.`}
-                                </Text>
+
+                            {/* Doanh thu hôm nay (cộng dồn cả ca tiền mặt & online) */}
+                            {todayEarnings > 0 && (
+                                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
+                                    <View style={{ paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.22)' }}>
+                                        <Text style={{ fontSize: 11.5, color: '#ffffff', fontWeight: '700' }}>
+                                            {language === 'vi'
+                                                ? `Doanh thu hôm nay: ${todayEarnings.toLocaleString('vi-VN')} đ (${todayJobsCount} ca)`
+                                                : `Today's revenue: ${todayEarnings.toLocaleString('vi-VN')} đ (${todayJobsCount} gigs)`}
+                                        </Text>
+                                    </View>
+                                </View>
                             )}
 
-                            <View style={{ flexDirection: 'row', gap: 10, marginTop: 18 }}>
+                            {/* Bảng chi tiết: Phí 10% Online & Phí 10% Tiền mặt khấu trừ & Số tiền thực tế rút về ví */}
+                            <View
+                                style={{
+                                    backgroundColor: 'rgba(255, 255, 255, 0.16)',
+                                    borderRadius: 16,
+                                    padding: 13,
+                                    marginTop: 12,
+                                    borderWidth: 1,
+                                    borderColor: 'rgba(255, 255, 255, 0.22)',
+                                    gap: 8,
+                                }}
+                            >
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, paddingRight: 8 }}>
+                                        <AlertCircle size={14} color="#fde68a" />
+                                        <Text style={{ fontSize: 12.5, color: '#fce7f3', fontWeight: '600' }} numberOfLines={1}>
+                                            {language === 'vi' ? 'Phí dịch vụ 10% đơn Online:' : '10% Online job fee:'}
+                                        </Text>
+                                    </View>
+                                    <Text style={{ fontSize: 14, color: '#fde68a', fontWeight: '800' }}>
+                                        {remainingOnlineFee > 0 ? `-${remainingOnlineFee.toLocaleString('vi-VN')} đ` : '0 đ'}
+                                    </Text>
+                                </View>
+
+                                <View style={{ height: 1, backgroundColor: 'rgba(255, 255, 255, 0.22)' }} />
+
+                                {/* Mục mới: Phí dịch vụ 10% tiền mặt cần nộp (khấu trừ) */}
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, paddingRight: 8 }}>
+                                        <AlertCircle size={14} color="#fca5a5" />
+                                        <Text style={{ fontSize: 12.5, color: '#fee2e2', fontWeight: '600' }} numberOfLines={1}>
+                                            {language === 'vi' ? 'Phí dịch vụ 10% tiền mặt (khấu trừ):' : '10% Cash fee (deduction):'}
+                                        </Text>
+                                    </View>
+                                    <Text style={{ fontSize: 14, color: cashCommissionDebt > 0 ? '#fca5a5' : '#ffffff', fontWeight: '800' }}>
+                                        {cashCommissionDebt > 0 ? `-${cashCommissionDebt.toLocaleString('vi-VN')} đ` : '0 đ'}
+                                    </Text>
+                                </View>
+
+                                <View style={{ height: 1, backgroundColor: 'rgba(255, 255, 255, 0.22)' }} />
+
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, flex: 1, paddingRight: 8 }}>
+                                        <CheckCircle2 size={16} color="#86efac" />
+                                        <Text style={{ fontSize: 13, color: '#ffffff', fontWeight: '700' }} numberOfLines={1}>
+                                            {language === 'vi' ? 'Thực tế rút về ví:' : 'Actual Net Payout:'}
+                                        </Text>
+                                    </View>
+                                    <Text style={{ fontSize: 18, color: '#86efac', fontWeight: '900' }} numberOfLines={1}>
+                                        {actualWithdrawable.toLocaleString('vi-VN')} đ
+                                    </Text>
+                                </View>
+                            </View>
+
+                            {/* Thông báo cơ chế tự động quyết toán qua ngày mới */}
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    backgroundColor: 'rgba(255,255,255,0.18)',
+                                    paddingHorizontal: 10,
+                                    paddingVertical: 7,
+                                    borderRadius: 12,
+                                    marginTop: 10,
+                                    gap: 6,
+                                }}
+                            >
+                                <Zap size={14} color="#fde047" />
+                                <Text style={{ fontSize: 11, color: '#ffffff', fontWeight: '600', flex: 1, lineHeight: 15 }}>
+                                    {language === 'vi'
+                                        ? 'Quyết toán tự động qua ngày: Nếu quên rút trong ngày, vào 00:00 hệ thống tự động trừ phí và rút thẳng về ví/ngân hàng cho bạn.'
+                                        : 'Daily Auto-Settlement: If you forget to withdraw, balance is auto-settled to your account at 00:00.'}
+                                </Text>
+                            </View>
+
+                            {/* Nút RÚT TIỀN VỀ VÍ / TÀI KHOẢN NỔI BẬT */}
+                            <TouchableOpacity
+                                activeOpacity={0.88}
+                                onPress={() => {
+                                    if (actualWithdrawable <= 0) {
+                                        Alert.alert(
+                                            t('common.notice'),
+                                            language === 'vi'
+                                                ? 'Hiện tại bạn chưa có số dư khả dụng để rút tiền.'
+                                                : 'You currently have no withdrawable balance.'
+                                        );
+                                        return;
+                                    }
+                                    setWithdrawAmount(actualWithdrawable.toString());
+                                    setShowWithdrawModal(true);
+                                }}
+                                style={[{
+                                    marginTop: 14,
+                                    paddingVertical: 13,
+                                    borderRadius: 16,
+                                    backgroundColor: '#ffffff',
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                    gap: 8,
+                                }, shadows.card]}
+                            >
+                                <ArrowDownToLine size={20} color={colors.secondary} strokeWidth={2.5} />
+                                <Text style={{ color: colors.secondary, fontSize: 15, fontWeight: '800' }}>
+                                    {language === 'vi' ? 'Rút tiền về ví' : 'Withdraw to Wallet'}
+                                </Text>
+                            </TouchableOpacity>
+
+                            <View style={{ flexDirection: 'row', gap: 10, marginTop: 10 }}>
                                 <TouchableOpacity
                                     activeOpacity={0.88}
                                     onPress={() => router.push('/(shared)/payment-methods')}
                                     style={{
                                         flex: 1,
-                                        paddingVertical: 12,
+                                        paddingVertical: 11,
                                         borderRadius: 9999,
-                                        backgroundColor: '#ffffff',
+                                        backgroundColor: 'rgba(255,255,255,0.22)',
+                                        borderWidth: 1,
+                                        borderColor: 'rgba(255,255,255,0.4)',
                                         alignItems: 'center',
                                     }}
                                 >
-                                    <Text style={{ color: colors.secondary, fontSize: 13, fontWeight: '700' }}>
-                                        {language === 'vi' ? 'Ví & Tài khoản liên kết' : 'Wallet & Linked Accounts'}
+                                    <Text style={{ color: '#ffffff', fontSize: 13, fontWeight: '700' }}>
+                                        {language === 'vi' ? 'Ví & TK liên kết' : 'Linked Accounts'}
                                     </Text>
                                 </TouchableOpacity>
                                 <TouchableOpacity
@@ -266,9 +421,9 @@ export default function WorkerWalletScreen() {
                                     onPress={() => router.push('/(shared)/history')}
                                     style={{
                                         flex: 1,
-                                        paddingVertical: 12,
+                                        paddingVertical: 11,
                                         borderRadius: 9999,
-                                        backgroundColor: 'rgba(255,255,255,0.2)',
+                                        backgroundColor: 'rgba(255,255,255,0.22)',
                                         borderWidth: 1,
                                         borderColor: 'rgba(255,255,255,0.4)',
                                         alignItems: 'center',
@@ -540,6 +695,257 @@ export default function WorkerWalletScreen() {
                                     <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 15 }}>
                                         {t('wallet.iHavePaid')}
                                     </Text>
+                                </LinearGradient>
+                            </TouchableOpacity>
+                        </View>
+                    </View>
+                </Modal>
+
+                {/* Modal Rút Tiền Về Ví / Tài Khoản */}
+                <Modal visible={showWithdrawModal} transparent animationType="slide">
+                    <View style={{ flex: 1, backgroundColor: 'rgba(0, 0, 0, 0.65)', justifyContent: 'flex-end' }}>
+                        <View
+                            style={{
+                                backgroundColor: colors.surface,
+                                borderTopLeftRadius: 30,
+                                borderTopRightRadius: 30,
+                                padding: 24,
+                                paddingBottom: 40,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginBottom: 16 }}>
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                    <View style={{ width: 36, height: 36, borderRadius: 18, backgroundColor: '#eef2ff', alignItems: 'center', justifyContent: 'center' }}>
+                                        <ArrowDownToLine size={20} color={colors.primary} />
+                                    </View>
+                                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Rút tiền về ví / tài khoản' : 'Withdraw Earnings'}
+                                    </Text>
+                                </View>
+                                <TouchableOpacity onPress={() => setShowWithdrawModal(false)} style={{ padding: 4 }}>
+                                    <X size={22} color={colors.textSecondary} />
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Thông tin số dư & tài khoản nhận */}
+                            <View style={{ backgroundColor: colors.surfaceContainer, borderRadius: 16, padding: 14, gap: 10, marginBottom: 16 }}>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary }}>
+                                        {language === 'vi' ? 'Thu nhập Online chờ rút:' : 'Available Online earnings:'}
+                                    </Text>
+                                    <Text style={{ fontSize: 14, fontWeight: '700', color: colors.text }}>
+                                        {remainingGross.toLocaleString('vi-VN')} đ
+                                    </Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary }}>
+                                        {language === 'vi' ? 'Phí dịch vụ 10% đơn Online:' : '10% Online job fee:'}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: remainingOnlineFee > 0 ? '#ef4444' : colors.textSecondary }}>
+                                        {remainingOnlineFee > 0 ? `-${remainingOnlineFee.toLocaleString('vi-VN')} đ` : '0 đ'}
+                                    </Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary }}>
+                                        {language === 'vi' ? 'Phí dịch vụ 10% tiền mặt (khấu trừ):' : '10% Cash fee (deduction):'}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: cashCommissionDebt > 0 ? '#ef4444' : colors.textSecondary }}>
+                                        {cashCommissionDebt > 0 ? `-${cashCommissionDebt.toLocaleString('vi-VN')} đ` : '0 đ'}
+                                    </Text>
+                                </View>
+                                <View style={{ height: 1, backgroundColor: colors.border }} />
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                        {language === 'vi' ? 'Thực tế rút về ví:' : 'Actual withdrawable:'}
+                                    </Text>
+                                    <Text style={{ fontSize: 18, fontWeight: '900', color: colors.primary }} numberOfLines={1}>
+                                        {actualWithdrawable.toLocaleString('vi-VN')} đ
+                                    </Text>
+                                </View>
+                                <View style={{ height: 1, backgroundColor: colors.border }} />
+                                <View>
+                                    <Text style={{ fontSize: 12, color: colors.textSecondary, marginBottom: 6 }}>
+                                        {language === 'vi' ? 'Nơi nhận tiền:' : 'Destination:'}
+                                    </Text>
+                                    <View style={{ flexDirection: 'row', gap: 8, marginBottom: 6 }}>
+                                        <TouchableOpacity
+                                            onPress={() => setWithdrawTarget('JOBFLASH_WALLET')}
+                                            style={{
+                                                flex: 1,
+                                                padding: 10,
+                                                borderRadius: 12,
+                                                backgroundColor: withdrawTarget === 'JOBFLASH_WALLET' ? '#eef2ff' : colors.surface,
+                                                borderWidth: 1.5,
+                                                borderColor: withdrawTarget === 'JOBFLASH_WALLET' ? colors.primary : colors.border,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: withdrawTarget === 'JOBFLASH_WALLET' ? colors.primary : colors.text }}>
+                                                {language === 'vi' ? 'Ví JobFlash' : 'JobFlash Wallet'}
+                                            </Text>
+                                            <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
+                                                {language === 'vi' ? 'Cộng thẳng vào Ví' : 'Instant credit'}
+                                            </Text>
+                                        </TouchableOpacity>
+                                        <TouchableOpacity
+                                            onPress={() => setWithdrawTarget('BANK')}
+                                            style={{
+                                                flex: 1,
+                                                padding: 10,
+                                                borderRadius: 12,
+                                                backgroundColor: withdrawTarget === 'BANK' ? '#eef2ff' : colors.surface,
+                                                borderWidth: 1.5,
+                                                borderColor: withdrawTarget === 'BANK' ? colors.primary : colors.border,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 13, fontWeight: '700', color: withdrawTarget === 'BANK' ? colors.primary : colors.text }}>
+                                                {language === 'vi' ? 'TK Ngân hàng' : 'Bank Account'}
+                                            </Text>
+                                            <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }} numberOfLines={1}>
+                                                {bankInfo.split(' - ')[0] || (language === 'vi' ? 'Liên kết' : 'Linked')}
+                                            </Text>
+                                        </TouchableOpacity>
+                                    </View>
+                                    {withdrawTarget === 'BANK' && (
+                                        <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
+                                            <Text style={{ fontSize: 12, color: colors.textSecondary, flex: 1, paddingRight: 8 }} numberOfLines={1}>
+                                                {bankInfo}
+                                            </Text>
+                                            <TouchableOpacity onPress={() => { setShowWithdrawModal(false); router.push('/(shared)/payment-methods'); }}>
+                                                <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
+                                                    {language === 'vi' ? 'Thay đổi' : 'Change'}
+                                                </Text>
+                                            </TouchableOpacity>
+                                        </View>
+                                    )}
+                                </View>
+                            </View>
+
+                            {/* Nhập số tiền rút */}
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, marginBottom: 8 }}>
+                                {language === 'vi' ? 'Nhập số tiền muốn rút:' : 'Enter amount to withdraw:'}
+                            </Text>
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    backgroundColor: colors.surfaceContainer,
+                                    borderWidth: 1.5,
+                                    borderColor: colors.border,
+                                    borderRadius: 16,
+                                    paddingHorizontal: 16,
+                                    paddingVertical: 12,
+                                    marginBottom: 12,
+                                }}
+                            >
+                                <TextInput
+                                    style={{ flex: 1, fontSize: 20, fontWeight: '800', color: colors.text }}
+                                    placeholder="0"
+                                    placeholderTextColor={colors.textTertiary}
+                                    keyboardType="numeric"
+                                    value={withdrawAmount ? Number(withdrawAmount).toLocaleString('vi-VN') : ''}
+                                    onChangeText={(txt) => {
+                                        const raw = txt.replace(/\D/g, '');
+                                        setWithdrawAmount(raw);
+                                    }}
+                                />
+                                <Text style={{ fontSize: 16, fontWeight: '800', color: colors.textSecondary }}>đ</Text>
+                            </View>
+
+                            {/* Quick chips */}
+                            <View style={{ flexDirection: 'row', gap: 8, marginBottom: 16 }}>
+                                {[100000, 200000, 500000].map((amt) => (
+                                    <TouchableOpacity
+                                        key={amt}
+                                        onPress={() => setWithdrawAmount(Math.min(amt, actualWithdrawable).toString())}
+                                        style={{
+                                            flex: 1,
+                                            paddingVertical: 8,
+                                            borderRadius: 10,
+                                            backgroundColor: colors.surfaceContainer,
+                                            borderWidth: 1,
+                                            borderColor: Number(withdrawAmount) === amt ? colors.primary : colors.border,
+                                            alignItems: 'center',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 12, fontWeight: '700', color: Number(withdrawAmount) === amt ? colors.primary : colors.textSecondary }}>
+                                            {(amt / 1000).toLocaleString('vi-VN')}k
+                                        </Text>
+                                    </TouchableOpacity>
+                                ))}
+                                <TouchableOpacity
+                                    onPress={() => setWithdrawAmount(actualWithdrawable.toString())}
+                                    style={{
+                                        flex: 1,
+                                        paddingVertical: 8,
+                                        borderRadius: 10,
+                                        backgroundColor: colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: Number(withdrawAmount) === actualWithdrawable && actualWithdrawable > 0 ? colors.primary : colors.border,
+                                        alignItems: 'center',
+                                    }}
+                                >
+                                    <Text style={{ fontSize: 12, fontWeight: '700', color: Number(withdrawAmount) === actualWithdrawable && actualWithdrawable > 0 ? colors.primary : colors.textSecondary }}>
+                                        {language === 'vi' ? 'Tất cả' : 'All'}
+                                    </Text>
+                                </TouchableOpacity>
+                            </View>
+
+                            {/* Thực nhận sau khi khấu trừ nợ phí (nếu có) */}
+                            {debtBalance > 0 && (
+                                <View style={{ backgroundColor: '#fffbeb', borderRadius: 12, padding: 10, marginBottom: 14, borderWidth: 1, borderColor: '#fde68a' }}>
+                                    <Text style={{ fontSize: 12, color: '#b45309', fontWeight: '600' }}>
+                                        {language === 'vi'
+                                            ? `Khấu trừ nợ phí dịch vụ: -${debtBalance.toLocaleString('vi-VN')} đ`
+                                            : `Fee deduction: -${debtBalance.toLocaleString('vi-VN')} đ`}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, color: '#92400e', fontWeight: '800', marginTop: 2 }}>
+                                        {language === 'vi'
+                                            ? `Thực nhận về ví/TK: ${Math.max(0, (parseInt(withdrawAmount || '0', 10) - debtBalance)).toLocaleString('vi-VN')} đ`
+                                            : `Net payout: ${Math.max(0, (parseInt(withdrawAmount || '0', 10) - debtBalance)).toLocaleString('vi-VN')} đ`}
+                                    </Text>
+                                </View>
+                            )}
+
+                            {/* Ghi chú tự động quyết toán */}
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 16 }}>
+                                <Zap size={14} color="#eab308" />
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, flex: 1, lineHeight: 15 }}>
+                                    {language === 'vi'
+                                        ? 'Tiền rút về ví/ngân hàng trong 1-3 phút. Nếu quên rút trong ngày, hệ thống sẽ tự động trừ phí và rút thẳng về ví vào 00:00.'
+                                        : 'Transfers arrive in 1-3 mins. Midnight auto-settlement applies at 00:00.'}
+                                </Text>
+                            </View>
+
+                            {/* Nút xác nhận */}
+                            <TouchableOpacity
+                                activeOpacity={0.88}
+                                disabled={isWithdrawing || !withdrawAmount || parseInt(withdrawAmount, 10) <= 0}
+                                onPress={handleConfirmWithdraw}
+                                style={[
+                                    {
+                                        borderRadius: 16,
+                                        overflow: 'hidden',
+                                        opacity: isWithdrawing || !withdrawAmount || parseInt(withdrawAmount, 10) <= 0 ? 0.6 : 1,
+                                    },
+                                    shadows.electricGlow,
+                                ]}
+                            >
+                                <LinearGradient
+                                    colors={gradients.electric}
+                                    start={{ x: 0, y: 0 }}
+                                    end={{ x: 1, y: 1 }}
+                                    style={{ paddingVertical: 15, alignItems: 'center', justifyContent: 'center', flexDirection: 'row', gap: 8, borderRadius: 16 }}
+                                >
+                                    {isWithdrawing ? (
+                                        <ActivityIndicator color={colors.onPrimary} size="small" />
+                                    ) : (
+                                        <>
+                                            <ArrowDownToLine size={18} color={colors.onPrimary} />
+                                            <Text style={{ color: colors.onPrimary, fontWeight: '700', fontSize: 15 }}>
+                                                {language === 'vi' ? 'Xác nhận rút tiền' : 'Confirm Withdrawal'}
+                                            </Text>
+                                        </>
+                                    )}
                                 </LinearGradient>
                             </TouchableOpacity>
                         </View>

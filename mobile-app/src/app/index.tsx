@@ -22,7 +22,7 @@ const splashPoster = require('../../assets/images/splash-poster.png');
 
 export default function SplashScreen() {
     const router = useRouter();
-    const { token, userRole, setAuth, logout } = useAuthStore();
+    const { token, userRole, setRole, setAuth, logout } = useAuthStore();
     const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = useWindowDimensions();
 
     // Animation tiến trình tải (Progress Bar) & Hiệu ứng mờ dần (Fade In)
@@ -95,20 +95,10 @@ export default function SplashScreen() {
                     freshUser.fullName !== 'Người dùng mới' &&
                     freshUser.address;
 
-                const targetRole = freshUser.activeRole || latestRole || 'requester';
-                const hasWorkerCCCD =
-                    Platform.OS === 'web' ||
-                    Boolean(
-                        freshUser.workerProfile?.idCardFrontUrl && freshUser.workerProfile?.idCardBackUrl
-                    );
+                const targetRole = latestRole || (freshUser.activeRole === 'worker' || freshUser.role === 'WORKER' ? 'worker' : 'requester');
+                setRole(targetRole);
 
                 if (!isBasicProfileComplete) {
-                    router.replace('/(auth)/profile-setup');
-                    return;
-                }
-
-                // BẮT BUỘC: Nếu là Đối tác Thợ, phải cập nhật đầy đủ CCCD 2 mặt mới cho vào ứng dụng!
-                if (targetRole === 'worker' && !hasWorkerCCCD) {
                     router.replace('/(auth)/profile-setup');
                     return;
                 }

@@ -97,4 +97,101 @@ export class AdminService {
       data: { isActive: !v.isActive },
     });
   }
+
+  async syncVouchers(vouchers: any[]) {
+    if (!Array.isArray(vouchers)) return { success: false };
+    for (const v of vouchers) {
+      if (!v.code) continue;
+      const code = String(v.code).trim().toUpperCase();
+      await this.prisma.voucher.upsert({
+        where: { code },
+        update: {
+          title: v.title || code,
+          discountType: v.discountType || 'FIXED',
+          discountValue: Number(v.discountValue) || 0,
+          minOrderAmount: Number(v.minOrderAmount || v.minOrderValue || 0),
+          isActive: v.isActive !== false,
+        },
+        create: {
+          code,
+          title: v.title || code,
+          discountType: v.discountType || 'FIXED',
+          discountValue: Number(v.discountValue) || 0,
+          minOrderAmount: Number(v.minOrderAmount || v.minOrderValue || 0),
+          isActive: v.isActive !== false,
+        },
+      });
+    }
+    return { success: true, count: vouchers.length };
+  }
+
+  async getAllUsers() {
+    return this.prisma.user.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        workerProfile: true,
+        wallet: true,
+        createdJobs: {
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+        },
+        assignments: {
+          take: 10,
+          orderBy: { createdAt: 'desc' },
+          include: { job: true },
+        },
+      },
+    });
+  }
+
+  async getAllJobs() {
+    return this.prisma.job.findMany({
+      orderBy: { createdAt: 'desc' },
+      include: {
+        requester: {
+          select: { id: true, fullName: true, phone: true, avatarUrl: true },
+        },
+        assignments: {
+          include: {
+            worker: {
+              select: { id: true, fullName: true, phone: true, avatarUrl: true },
+            },
+          },
+        },
+      },
+    });
+  }
+
+  async forceCancelJob(jobId: string, reason: string, refundFull: boolean) {
+    const job = await this.prisma.job.findUnique({
+      where: { id: jobId },
+      include: { requester: { include: { wallet: true } } },
+    });
+    if (!job) throw new NotFoundException('Không tìm thấy đơn hàng.');
+
+    return this.prisma.$transaction(async (tx) => {
+      const updatedJob = await tx.job.update({
+        where: { id: jobId },
+        data: {
+          status: JobStatus.CANCELLED,
+        },
+      });
+
+      await tx.jobAssignment.updateMany({
+        where: { jobId, status: { in: ['ASSIGNED', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'] } },
+        data: { status: 'CANCELLED' },
+      });
+
+      if (refundFull && job.paymentMethod === 'WALLET' && job.requester?.wallet) {
+        await tx.userWallet.update({
+          where: { userId: job.requesterId },
+          data: {
+            depositBalance: { increment: job.totalWage },
+          },
+        });
+      }
+
+      return updatedJob;
+    });
+  }
 }

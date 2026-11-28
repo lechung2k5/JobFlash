@@ -25,7 +25,7 @@ export const vi = {
         resendOtp: 'Gửi lại mã',
         trustBadge: 'Bảo mật thông tin & an toàn tuyệt đối',
         selectRoleTitle: 'Bạn muốn tham gia vai trò nào?',
-        selectRoleSubtitle: 'Bạn có thể linh hoạt chuyển đổi vai trò bất cứ lúc nào',
+        selectRoleSubtitle: 'Mỗi tài khoản được đăng ký một vai trò cố định duy nhất',
         iWantToHire: 'Tôi cần thuê người làm',
         iWantToHireDesc: 'Đăng việc nhanh, tìm thợ uy tín quanh đây chỉ trong vài phút',
         iWantToWork: 'Tôi là thợ muốn nhận việc',

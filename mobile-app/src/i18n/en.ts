@@ -25,7 +25,7 @@ export const en = {
         resendOtp: 'Resend code',
         trustBadge: '100% Secure & Protected',
         selectRoleTitle: 'How would you like to participate?',
-        selectRoleSubtitle: 'You can switch your active role at any time',
+        selectRoleSubtitle: 'Each account is registered with a single dedicated role',
         iWantToHire: 'I want to hire workers',
         iWantToHireDesc: 'Post jobs quickly, find verified nearby workers in minutes',
         iWantToWork: 'I want to work and earn',

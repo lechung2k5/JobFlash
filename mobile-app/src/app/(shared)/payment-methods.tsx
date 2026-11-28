@@ -41,6 +41,7 @@ import {
     ArrowDownToLine,
     Delete,
     KeyRound,
+    Zap,
 } from 'lucide-react-native';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -1085,7 +1086,7 @@ export default function PaymentMethodsScreen() {
                             >
                                 <Plus size={18} color="#ffffff" strokeWidth={2.5} />
                                 <Text style={{ color: '#ffffff', fontSize: 15, fontWeight: '800' }}>
-                                    + Thêm phương thức thanh toán
+                                    Thêm phương thức thanh toán
                                 </Text>
                             </TouchableOpacity>
                         </View>
@@ -2826,6 +2827,26 @@ export default function PaymentMethodsScreen() {
                                         {withdrawAmountNum.toLocaleString('vi-VN')} đ
                                     </Text>
                                 </View>
+                            </View>
+
+                            {/* Chính sách tự động rút tiền qua ngày */}
+                            <View
+                                style={{
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    backgroundColor: colors.surfaceContainer,
+                                    padding: 12,
+                                    borderRadius: 14,
+                                    marginBottom: 12,
+                                    gap: 8,
+                                    borderWidth: 1,
+                                    borderColor: colors.border,
+                                }}
+                            >
+                                <Zap size={15} color={colors.primary} />
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, flex: 1, lineHeight: 16 }}>
+                                    Chính sách tự động rút qua ngày: Nếu quên rút trong ngày, vào 00:00 hệ thống sẽ tự động trừ phí hoa hồng nợ (nếu có) và rút thẳng về tài khoản nhận của bạn.
+                                </Text>
                             </View>
 
                             {/* Nút CTA: Xác nhận rút tiền */}

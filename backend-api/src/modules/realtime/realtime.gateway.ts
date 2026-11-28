@@ -150,6 +150,14 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     this.server.emit('jobs:updated', { jobId });
   }
 
+  // Thông báo cập nhật ví & tự động quyết toán rút tiền cuối ngày cho người dùng
+  notifyWalletUpdate(userId: string, payload: any) {
+    if (this.server) {
+      this.server.to(`user_${userId}`).emit('wallet:update', payload);
+      this.server.emit(`wallet_event_${userId}`, payload);
+    }
+  }
+
   // 2. Cập nhật vị trí thợ với Mini-Payload (Siêu tốc & Tiết kiệm byte)
   // Compact payload: [workerId, lat, lng, speed, heading]
   @SubscribeMessage('worker:location_update')

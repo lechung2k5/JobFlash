@@ -66,11 +66,9 @@ export default function RequesterTrackingScreen() {
 
     // Store quản lý đơn hàng
     const activeJob = useJobTrackingStore((state) => state.activeJob);
-    const completedJobs = useJobTrackingStore((state) => state.completedJobs);
     const setStep = useJobTrackingStore((state) => state.setStep);
     const completeJob = useJobTrackingStore((state) => state.completeJob);
     const cancelJob = useJobTrackingStore((state) => state.cancelJob);
-    const resetToDemoActiveJob = useJobTrackingStore((state) => state.resetToDemoActiveJob);
 
     const updateWorkerStatus = useJobTrackingStore((state) => state.updateWorkerStatus);
     const updateWorkerLocation = useJobTrackingStore((state) => state.updateWorkerLocation);
@@ -214,9 +212,6 @@ export default function RequesterTrackingScreen() {
     // Modal Hủy công việc
     const [showCancelModal, setShowCancelModal] = useState<boolean>(false);
     const [cancelReason, setCancelReason] = useState<string>('Thay đổi kế hoạch đột xuất');
-
-    // Modal Lịch sử công việc đã hoàn thành
-    const [showHistoryModal, setShowHistoryModal] = useState<boolean>(false);
 
     const webViewRef = useRef<any>(null);
 
@@ -572,11 +567,13 @@ export default function RequesterTrackingScreen() {
 
     // TÍNH TOÁN BƯỚC VÀ TRẠNG THÁI NGHIỆM THU
     const currentStep = activeJob ? activeJob.currentStep : 1;
-    // Điều kiện sẵn sàng nghiệm thu: Bước 3 ("Đang làm") hoặc tất cả nhân sự đã có mặt tại điểm
+    // Điều kiện sẵn sàng nghiệm thu: Thợ đã hoàn tất công việc (Bước 4) hoặc đã nộp ảnh nghiệm thu
     const canApprove =
-        activeJob &&
-        (activeJob.currentStep >= 3 ||
-            activeJob.workers.every((w) => w.statusType === 'arrived' || w.statusType === 'working'));
+        !!activeJob &&
+        (activeJob.currentStep >= 4 ||
+            activeJob.workers.every((w) => w.statusType === 'completed') ||
+            !!activeJob.proofImageUrl ||
+            activeJob.workers.some((w) => !!w.proofImageUrl));
 
     const enRouteCount = activeJob
         ? activeJob.workers.filter((w) => w.statusType === 'en_route').length
@@ -610,7 +607,7 @@ export default function RequesterTrackingScreen() {
                         </Text>
                         <TouchableOpacity
                             activeOpacity={0.75}
-                            onPress={() => setShowHistoryModal(true)}
+                            onPress={() => router.push('/(shared)/history')}
                             hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
                         >
                             <Text style={{ fontSize: 13, fontWeight: '700', color: colors.primary }}>
@@ -713,7 +710,7 @@ export default function RequesterTrackingScreen() {
                             {/* Nút phụ: Xem lịch sử công việc đã hoàn thành */}
                             <TouchableOpacity
                                 activeOpacity={0.8}
-                                onPress={() => setShowHistoryModal(true)}
+                                onPress={() => router.push('/(shared)/history')}
                                 style={{
                                     width: '100%',
                                     paddingVertical: 13,
@@ -730,35 +727,8 @@ export default function RequesterTrackingScreen() {
                                         : 'View Completed Job History'}
                                 </Text>
                             </TouchableOpacity>
-
-                            {/* Nút kiểm thử: Kích hoạt đơn demo (#JF-2048) */}
-                            <TouchableOpacity
-                                activeOpacity={0.75}
-                                onPress={resetToDemoActiveJob}
-                                style={{
-                                    marginTop: 8,
-                                    paddingVertical: 8,
-                                    alignItems: 'center',
-                                }}
-                            >
-                                <Text
-                                    style={{
-                                        fontSize: 12,
-                                        fontWeight: '700',
-                                        color: colors.primary,
-                                        textDecorationLine: 'underline',
-                                    }}
-                                >
-                                    {language === 'vi'
-                                        ? '⚡ Kích hoạt đơn đang chạy demo (#JF-2048)'
-                                        : '⚡ Activate Demo Active Job (#JF-2048)'}
-                                </Text>
-                            </TouchableOpacity>
                         </View>
                     </ScrollView>
-
-                    {/* Modal Lịch sử công việc */}
-                    {renderHistoryModal()}
 
                     <GlassBottomBar />
                 </View>
@@ -987,11 +957,7 @@ export default function RequesterTrackingScreen() {
                     >
                         <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                             {/* Bước 1: Đã nhận */}
-                            <TouchableOpacity
-                                activeOpacity={0.8}
-                                onPress={() => setStep(1)}
-                                style={{ alignItems: 'center', flex: 1 }}
-                            >
+                            <View style={{ alignItems: 'center', flex: 1 }}>
                                 <View
                                     style={{
                                         width: 26,
@@ -1016,7 +982,7 @@ export default function RequesterTrackingScreen() {
                                 >
                                     {language === 'vi' ? 'Đã nhận' : 'Accepted'}
                                 </Text>
-                            </TouchableOpacity>
+                            </View>
 
                             {/* Line nối 1 -> 2 */}
                             <View
@@ -1029,11 +995,7 @@ export default function RequesterTrackingScreen() {
                             />
 
                             {/* Bước 2: Di chuyển */}
-                            <TouchableOpacity
-                                activeOpacity={0.8}
-                                onPress={() => setStep(2)}
-                                style={{ alignItems: 'center', flex: 1 }}
-                            >
+                            <View style={{ alignItems: 'center', flex: 1 }}>
                                 <View
                                     style={{
                                         width: 26,
@@ -1060,7 +1022,7 @@ export default function RequesterTrackingScreen() {
                                         ? (language === 'vi' ? 'Đến lấy (A)' : 'Pickup (A)')
                                         : (language === 'vi' ? 'Di chuyển' : 'En route')}
                                 </Text>
-                            </TouchableOpacity>
+                            </View>
 
                             {/* Line nối 2 -> 3 */}
                             <View
@@ -1073,11 +1035,7 @@ export default function RequesterTrackingScreen() {
                             />
 
                             {/* Bước 3: Đang làm (Nhấp nháy xanh dương) */}
-                            <TouchableOpacity
-                                activeOpacity={0.8}
-                                onPress={() => setStep(3)}
-                                style={{ alignItems: 'center', flex: 1 }}
-                            >
+                            <View style={{ alignItems: 'center', flex: 1 }}>
                                 <View
                                     style={{
                                         width: 26,
@@ -1111,7 +1069,7 @@ export default function RequesterTrackingScreen() {
                                         ? (language === 'vi' ? 'Đang giao (B)' : 'Delivering (B)')
                                         : (language === 'vi' ? 'Đang làm' : 'Working')}
                                 </Text>
-                            </TouchableOpacity>
+                            </View>
 
                             {/* Line nối 3 -> 4 */}
                             <View
@@ -1124,11 +1082,7 @@ export default function RequesterTrackingScreen() {
                             />
 
                             {/* Bước 4: Nghiệm thu */}
-                            <TouchableOpacity
-                                activeOpacity={0.8}
-                                onPress={() => setStep(4)}
-                                style={{ alignItems: 'center', flex: 1 }}
-                            >
+                            <View style={{ alignItems: 'center', flex: 1 }}>
                                 <View
                                     style={{
                                         width: 26,
@@ -1155,7 +1109,7 @@ export default function RequesterTrackingScreen() {
                                         ? (language === 'vi' ? 'Đã giao (B)' : 'Delivered (B)')
                                         : (language === 'vi' ? 'Nghiệm thu' : 'Approval')}
                                 </Text>
-                            </TouchableOpacity>
+                            </View>
                         </View>
                     </View>
                 </View>
@@ -1524,72 +1478,66 @@ export default function RequesterTrackingScreen() {
                                             : 'Delivery orders complete automatically once the driver uploads proof at Point B.'}
                                     </Text>
                                 </View>
-                            ) : (
-                                <>
-                                    {/* Dòng nhắc khi chưa đủ điều kiện nghiệm thu */}
-                                    {!canApprove && (
+                            ) : canApprove ? (
+                                /* Chỉ hiển thị nút NGHIỆM THU & HOÀN THÀNH khi thợ ĐÃ HOÀN TẤT CÔNG VIỆC */
+                                <TouchableOpacity
+                                    activeOpacity={0.88}
+                                    onPress={() => setShowSettlementModal(true)}
+                                    style={[
+                                        {
+                                            width: '100%',
+                                            borderRadius: 16,
+                                            overflow: 'hidden',
+                                        },
+                                        shadows.electricGlow,
+                                    ]}
+                                >
+                                    <LinearGradient
+                                        colors={gradients.electric}
+                                        start={{ x: 0, y: 0 }}
+                                        end={{ x: 1, y: 1 }}
+                                        style={{ paddingVertical: 14, alignItems: 'center', borderRadius: 16 }}
+                                    >
                                         <Text
                                             style={{
-                                                fontSize: 11,
-                                                color: colors.textSecondary,
-                                                textAlign: 'center',
-                                                fontStyle: 'italic',
+                                                color: colors.onPrimary,
+                                                fontSize: 14,
+                                                fontWeight: '800',
+                                                letterSpacing: 0.5,
                                             }}
                                         >
-                                            {language === 'vi'
-                                                ? 'Vui lòng chờ tất cả nhân sự đến điểm hẹn và hoàn tất công việc để nghiệm thu'
-                                                : 'Please wait until all workers arrive and complete the tasks to approve'}
+                                            {language === 'vi' ? 'NGHIỆM THU & HOÀN THÀNH' : 'APPROVE & COMPLETE'}
                                         </Text>
-                                    )}
-
-                                    {/* Nút Chính: NGHIỆM THU & HOÀN THÀNH */}
-                                    <TouchableOpacity
-                                        activeOpacity={canApprove ? 0.88 : 1}
-                                        onPress={() => {
-                                            if (!canApprove) {
-                                                Alert.alert(
-                                                    language === 'vi' ? 'Chưa thể nghiệm thu' : 'Cannot Approve Yet',
-                                                    language === 'vi'
-                                                        ? 'Vẫn còn nhân sự đang trên đường di chuyển đến điểm hẹn. Bạn có muốn chuyển nhanh sang bước Đang làm việc để nghiệm thu không?'
-                                                        : 'Some workers are still en route. Switch to Working step to approve?',
-                                                    [
-                                                        { text: language === 'vi' ? 'Chờ thêm' : 'Wait', style: 'cancel' },
-                                                        { text: language === 'vi' ? 'Chuyển sang Đang làm' : 'Proceed', onPress: () => setStep(3) },
-                                                    ]
-                                                );
-                                                return;
-                                            }
-                                            setShowSettlementModal(true);
-                                        }}
-                                        style={[
-                                            {
-                                                width: '100%',
-                                                borderRadius: 16,
-                                                overflow: 'hidden',
-                                                opacity: canApprove ? 1 : 0.65,
-                                            },
-                                            canApprove && shadows.electricGlow,
-                                        ]}
-                                    >
-                                        <LinearGradient
-                                            colors={canApprove ? gradients.electric : [colors.surfaceContainer, colors.surfaceContainer]}
-                                            start={{ x: 0, y: 0 }}
-                                            end={{ x: 1, y: 1 }}
-                                            style={{ paddingVertical: 14, alignItems: 'center', borderRadius: 16 }}
-                                        >
-                                            <Text
-                                                style={{
-                                                    color: canApprove ? colors.onPrimary : colors.textSecondary,
-                                                    fontSize: 14,
-                                                    fontWeight: '800',
-                                                    letterSpacing: 0.5,
-                                                }}
-                                            >
-                                                {language === 'vi' ? 'NGHIỆM THU & HOÀN THÀNH' : 'APPROVE & COMPLETE'}
-                                            </Text>
-                                        </LinearGradient>
-                                    </TouchableOpacity>
-                                </>
+                                    </LinearGradient>
+                                </TouchableOpacity>
+                            ) : (
+                                /* Khi thợ đang làm việc hoặc đang đến nơi: KHÔNG ĐƯỢC NGHIỆM THU, hiển thị trạng thái đang làm */
+                                <View
+                                    style={{
+                                        width: '100%',
+                                        paddingVertical: 13,
+                                        paddingHorizontal: 16,
+                                        borderRadius: 16,
+                                        backgroundColor: colors.surfaceContainer,
+                                        borderWidth: 1,
+                                        borderColor: colors.border,
+                                        alignItems: 'center',
+                                        flexDirection: 'row',
+                                        justifyContent: 'center',
+                                        gap: 8,
+                                    }}
+                                >
+                                    <ActivityIndicator size="small" color={colors.primary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                        {language === 'vi'
+                                            ? (currentStep === 3
+                                                ? 'Thợ đang làm việc • Không thể nghiệm thu lúc này'
+                                                : 'Thợ đang di chuyển đến điểm hẹn...')
+                                            : (currentStep === 3
+                                                ? 'Worker is working • Cannot approve yet'
+                                                : 'Worker is en route...')}
+                                    </Text>
+                                </View>
                             )}
 
                             {/* Nút Phụ: HỦY CÔNG VIỆC (Bị khóa khi thợ đã đến nơi hoặc đang làm) */}
@@ -1645,9 +1593,6 @@ export default function RequesterTrackingScreen() {
                 {/* MODAL 3: XÁC NHẬN HỦY CÔNG VIỆC */}
                 {renderCancelModal()}
 
-                {/* MODAL 4: LỊCH SỬ CÔNG VIỆC */}
-                {renderHistoryModal()}
-
                 {/* Thanh menu cố định ở dưới */}
                 <GlassBottomBar />
             </View>
@@ -1660,7 +1605,7 @@ export default function RequesterTrackingScreen() {
 
     // 1. Modal Chi Tiết Đơn Hàng (Job Details Modal)
     function renderDetailsModal() {
-        if (!activeJob) return null;
+        if (!activeJob || !showDetailsModal) return null;
         return (
             <Modal
                 visible={showDetailsModal}
@@ -1790,7 +1735,7 @@ export default function RequesterTrackingScreen() {
 
     // 2. Modal Nghiệm Thu & Thanh Toán Cuối Cùng
     function renderSettlementModal() {
-        if (!activeJob) return null;
+        if (!activeJob || !showSettlementModal) return null;
         const parsedMaterial = parseInt(materialCostInput.replace(/[^0-9]/g, ''), 10) || 0;
         const finalTotal = activeJob.totalPrice + parsedMaterial;
 
@@ -1946,7 +1891,7 @@ export default function RequesterTrackingScreen() {
 
     // 3. Modal Xác Nhận Hủy Công Việc
     function renderCancelModal() {
-        if (!activeJob) return null;
+        if (!activeJob || !showCancelModal) return null;
         const reasons = [
             'Thay đổi kế hoạch đột xuất',
             'Đặt nhầm địa điểm hoặc thời gian',
@@ -2098,122 +2043,6 @@ export default function RequesterTrackingScreen() {
                                 </Text>
                             </TouchableOpacity>
                         </View>
-                    </View>
-                </View>
-            </Modal>
-        );
-    }
-
-    // 4. Modal Lịch Sử Đơn Hàng (Job History Modal)
-    function renderHistoryModal() {
-        return (
-            <Modal
-                visible={showHistoryModal}
-                transparent
-                animationType="slide"
-                onRequestClose={() => setShowHistoryModal(false)}
-            >
-                <View
-                    style={{
-                        flex: 1,
-                        backgroundColor: 'rgba(0,0,0,0.5)',
-                        justifyContent: 'flex-end',
-                    }}
-                >
-                    <View
-                        style={{
-                            backgroundColor: colors.surface,
-                            borderTopLeftRadius: 28,
-                            borderTopRightRadius: 28,
-                            padding: 20,
-                            maxHeight: '80%',
-                        }}
-                    >
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 14 }}>
-                            <Text style={{ fontSize: 17, fontWeight: '800', color: colors.text }}>
-                                {language === 'vi' ? 'Lịch sử công việc' : 'Completed Jobs History'}
-                            </Text>
-                            <TouchableOpacity
-                                onPress={() => setShowHistoryModal(false)}
-                                style={{ width: 32, height: 32, borderRadius: 16, backgroundColor: colors.surfaceContainer, alignItems: 'center', justifyContent: 'center' }}
-                            >
-                                <X size={18} color={colors.text} />
-                            </TouchableOpacity>
-                        </View>
-
-                        <ScrollView showsVerticalScrollIndicator={false} contentContainerStyle={{ gap: 10 }}>
-                            {completedJobs.map((item) => (
-                                <View
-                                    key={item.id}
-                                    style={{
-                                        padding: 14,
-                                        borderRadius: 16,
-                                        backgroundColor: colors.surfaceContainer,
-                                        borderWidth: 1,
-                                        borderColor: colors.border,
-                                    }}
-                                >
-                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.primary, flex: 1 }} numberOfLines={1}>
-                                            {item.title}
-                                        </Text>
-                                        <View
-                                            style={{
-                                                paddingHorizontal: 8,
-                                                paddingVertical: 2,
-                                                borderRadius: 6,
-                                                backgroundColor: item.status === 'completed' ? '#dcfce7' : '#fee2e2',
-                                            }}
-                                        >
-                                            <Text
-                                                style={{
-                                                    fontSize: 10,
-                                                    fontWeight: '800',
-                                                    color: item.status === 'completed' ? '#16a34a' : '#ef4444',
-                                                }}
-                                            >
-                                                {item.status === 'completed'
-                                                    ? (language === 'vi' ? 'Đã hoàn tất' : 'Completed')
-                                                    : (language === 'vi' ? 'Đã hủy' : 'Cancelled')}
-                                            </Text>
-                                        </View>
-                                    </View>
-
-                                    <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text, marginTop: 4 }}>
-                                        {item.title}
-                                    </Text>
-                                    <Text style={{ fontSize: 11, color: colors.textSecondary, marginTop: 2 }}>
-                                        {item.address}
-                                    </Text>
-
-                                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginTop: 10, paddingTop: 8, borderTopWidth: 1, borderColor: colors.border }}>
-                                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>
-                                            {item.completedAt} • {item.workersCount} {language === 'vi' ? 'nhân sự' : 'workers'}
-                                        </Text>
-                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
-                                            {item.totalPrice.toLocaleString('vi-VN')} {t('common.currency')}
-                                        </Text>
-                                    </View>
-                                </View>
-                            ))}
-                        </ScrollView>
-
-                        <TouchableOpacity
-                            onPress={() => setShowHistoryModal(false)}
-                            style={{
-                                marginTop: 14,
-                                paddingVertical: 12,
-                                borderRadius: 14,
-                                backgroundColor: colors.surfaceContainer,
-                                borderWidth: 1,
-                                borderColor: colors.border,
-                                alignItems: 'center',
-                            }}
-                        >
-                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
-                                {language === 'vi' ? 'Đóng' : 'Close'}
-                            </Text>
-                        </TouchableOpacity>
                     </View>
                 </View>
             </Modal>

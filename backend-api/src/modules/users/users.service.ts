@@ -1,6 +1,6 @@
 import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
-import { JobStatus, UserStatus } from '@prisma/client';
+import { JobStatus, UserRole, UserStatus } from '@prisma/client';
 import { UpdateWorkerProfileDto } from './dto/update-worker-profile.dto.js';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto.js';
 
@@ -93,9 +93,40 @@ export class UsersService {
   }
 
   async switchRole(userId: string, role: string) {
+    const validRole = role === 'worker' ? 'worker' : 'requester';
+    const existing = await this.prisma.user.findUnique({
+      where: { id: userId },
+      include: { workerProfile: true },
+    });
+    if (!existing) return null;
+
+    if (validRole === 'worker' && !existing.workerProfile) {
+      await this.prisma.workerProfile.create({
+        data: {
+          userId: existing.id,
+          isOnline: true,
+          ratingAvg: 5.0,
+          preferredCategories: [
+            'van-chuyen',
+            've-sinh-don-dep',
+            'viec-nang',
+            'sua-chua',
+            'phuc-vu',
+            'cham-soc',
+            'chuyen-mon',
+            'khac',
+          ],
+        },
+      });
+    }
+
     return this.prisma.user.update({
       where: { id: userId },
-      data: { activeRole: role },
+      data: {
+        activeRole: validRole,
+        ...(validRole === 'worker' && existing.role === UserRole.REQUESTER ? { role: UserRole.BOTH } : {}),
+      },
+      include: { workerProfile: true, wallet: true },
     });
   }
 

@@ -16,6 +16,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { useLocationStore } from '../../../store/useLocationStore';
+import { usePromotionStore, VoucherItem } from '../../../store/usePromotionStore';
 import {
     ArrowLeft,
     MapPin,
@@ -55,16 +56,7 @@ interface Coords {
     lng: number;
 }
 
-export interface VoucherItem {
-    code: string;
-    title: string;
-    description: string;
-    discountType: 'fixed' | 'percent';
-    discountValue: number;
-    maxDiscount?: number;
-    minOrderValue: number;
-    expiryText: string;
-}
+
 
 export const AVAILABLE_VOUCHERS: VoucherItem[] = [
     {
@@ -173,6 +165,7 @@ export const TECH_TASKS = ALL_TECH_TASKS;
 
 export default function ChuyenMonJobScreen() {
     const router = useRouter();
+    const availableVouchers = usePromotionStore((state) => state.bookingVouchers);
     const localParams = useLocalSearchParams<{ address?: string; lat?: string; lng?: string }>();
     const savedLocation = useLocationStore((state) => state);
     const setStoreLocation = useLocationStore((state) => state.setLocation);
@@ -649,7 +642,7 @@ export default function ChuyenMonJobScreen() {
             Alert.alert('Chưa nhập mã', 'Vui lòng nhập mã ưu đãi để áp dụng.');
             return;
         }
-        const found = AVAILABLE_VOUCHERS.find((v) => v.code.toUpperCase() === code);
+        const found = availableVouchers.find((v) => v.code.toUpperCase() === code);
         if (!found) {
             Alert.alert('Mã không hợp lệ', `Mã "${code}" không tồn tại hoặc đã hết hạn.`);
             return;
@@ -2279,11 +2272,11 @@ export default function ChuyenMonJobScreen() {
 
                         <View style={{ marginBottom: 12, flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                             <Text style={{ fontSize: 14, fontWeight: '800', color: colors.text }}>Mã khuyến mãi dành cho bạn</Text>
-                            <Text style={{ fontSize: 12, color: colors.textSecondary }}>{AVAILABLE_VOUCHERS.length} mã khả dụng</Text>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary }}>{availableVouchers.length} mã khả dụng</Text>
                         </View>
 
                         <View style={{ gap: 12 }}>
-                            {AVAILABLE_VOUCHERS.map((v) => {
+                            {availableVouchers.map((v) => {
                                 const isCurrentSelected = selectedVoucher?.code === v.code;
                                 const isEligible = subtotal === 0 || subtotal >= v.minOrderValue;
                                 return (

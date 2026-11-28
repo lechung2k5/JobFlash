@@ -153,8 +153,12 @@ export default function WorkerHomeScreen() {
                     : 'Worker partners must complete ID card, preferred categories, and vehicle documents (if delivery) before accepting gigs.',
                 [
                     {
+                        text: language === 'vi' ? 'Để sau' : 'Later',
+                        style: 'cancel',
+                    },
+                    {
                         text: language === 'vi' ? 'Cập nhật ngay' : 'Update Now',
-                        onPress: () => router.replace('/(auth)/profile-setup'),
+                        onPress: () => router.push('/(auth)/profile-setup'),
                     },
                 ]
             );

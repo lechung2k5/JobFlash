@@ -14,6 +14,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { StatusBar } from 'expo-status-bar';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useFocusEffect } from 'expo-router';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 import { JobFlashAPI } from '../../services/apiClient';
 import { useJobTrackingStore } from '../../store/useJobTrackingStore';
 import {
@@ -29,6 +30,10 @@ import {
     Check,
     Gift,
     BadgePercent,
+    Wallet,
+    Eye,
+    EyeOff,
+    User,
 } from 'lucide-react-native';
 import GlassBottomBar from '../../components/GlassBottomBar';
 import { useAuthStore } from '../../store/useAuthStore';
@@ -55,6 +60,9 @@ const INTRODUCE_BANNERS = [
         title: 'Thợ nhanh JobFlash',
         subtitle: 'Có mặt ngay trong 30 - 60 phút',
         actionRoute: '/(requester)/create',
+        clickActionType: 'SERVICE' as const,
+        clickActionTarget: 'Sửa chữa & Cứu hộ',
+        badgeText: 'HỎA TỐC',
     },
     {
         id: 'intro-2',
@@ -62,6 +70,9 @@ const INTRODUCE_BANNERS = [
         title: 'Bảo hiểm FlashCare',
         subtitle: 'Thợ xác minh NFC - Đổi thợ trong 15p nếu không hài lòng',
         actionRoute: '/(requester)/create',
+        clickActionType: 'NOTICE' as const,
+        clickActionTarget: 'FlashCare Bảo hiểm rủi ro 100%',
+        badgeText: 'AN TÂM',
     },
     {
         id: 'intro-3',
@@ -69,6 +80,9 @@ const INTRODUCE_BANNERS = [
         title: 'Đa dạng ngành nghề',
         subtitle: '8 nhóm dịch vụ phục vụ mọi nhu cầu gia đình và công việc',
         actionRoute: '/(requester)/create',
+        clickActionType: 'PROMOTION' as const,
+        clickActionTarget: 'FLASH20K',
+        badgeText: 'TIỆN ÍCH',
     },
     {
         id: 'intro-4',
@@ -76,79 +90,14 @@ const INTRODUCE_BANNERS = [
         title: 'Kết nối tức thì',
         subtitle: 'Đăng việc 30 giây - Hàng ngàn thợ sẵn sàng nhận việc',
         actionRoute: '/(requester)/create',
+        clickActionType: 'SERVICE' as const,
+        clickActionTarget: 'Vận chuyển',
+        badgeText: 'TRỌN GÓI',
     },
 ];
 
-// 5 Banner Khuyến mãi từ thư mục assets/banner-khuyenmai (Card dọc phong cách Grab, Be, Xanh SM)
-interface PromoItem {
-    id: string;
-    image: any;
-    title: string;
-    description: string;
-    code: string;
-    badge: string;
-    badgeColor: string;
-    discountText: string;
-    expiryText: string;
-}
-
-const PROMO_BANNERS: PromoItem[] = [
-    {
-        id: 'promo-1',
-        image: require('../../../assets/banner-khuyenmai/ng-thue-moi.png'),
-        title: 'Ưu đãi người thuê mới',
-        description: 'Giảm ngay 20.000đ cho yêu cầu đầu tiên trên JobFlash',
-        code: 'FLASH20K',
-        badge: 'MỚI',
-        badgeColor: '#ec4899',
-        discountText: 'Giảm 20K',
-        expiryText: 'HSD: 30/11/2026',
-    },
-    {
-        id: 'promo-2',
-        image: require('../../../assets/banner-khuyenmai/gioi-thieu.png'),
-        title: 'Giới thiệu bạn bè',
-        description: 'Tặng voucher 50.000đ khi mời người thân tải và đặt thợ',
-        code: 'BANMOI50K',
-        badge: 'QUÀ TẶNG',
-        badgeColor: '#8b5cf6',
-        discountText: 'Tặng 50K',
-        expiryText: 'HSD: 31/12/2026',
-    },
-    {
-        id: 'promo-3',
-        image: require('../../../assets/banner-khuyenmai/ng-moi.png'),
-        title: 'Quà chào bạn mới',
-        description: 'Giảm 10% tối đa 50.000đ cho mọi đơn từ 150.000đ',
-        code: 'GIAM10',
-        badge: 'ƯU ĐÃI',
-        badgeColor: '#10b981',
-        discountText: 'Giảm 10%',
-        expiryText: 'HSD: 31/12/2026',
-    },
-    {
-        id: 'promo-4',
-        image: require('../../../assets/banner-khuyenmai/lam-du.png'),
-        title: 'Tích điểm thợ ruột',
-        description: 'Hoàn tiền lên tới 50.000đ khi hoàn tất từ 3 ca trong tháng',
-        code: 'VIP50K',
-        badge: 'HOÀN TIỀN',
-        badgeColor: '#f59e0b',
-        discountText: 'Hoàn 50K',
-        expiryText: 'HSD: 31/12/2026',
-    },
-    {
-        id: 'promo-5',
-        image: require('../../../assets/banner-khuyenmai/tai-app.png'),
-        title: 'Đặc quyền ứng dụng',
-        description: 'Nhận trọn bộ mã giảm giá dịch vụ sửa chữa và dọn nhà',
-        code: 'TAIAPP',
-        badge: 'HOT',
-        badgeColor: '#ef4444',
-        discountText: 'Trọn bộ quà',
-        expiryText: 'HSD: 31/12/2026',
-    },
-];
+import { usePromotionStore, PromoItem } from '../../store/usePromotionStore';
+import { useBannerStore, CarouselBannerItem } from '../../store/useBannerStore';
 
 export default function RequesterHomeScreen() {
     const router = useRouter();
@@ -169,8 +118,18 @@ export default function RequesterHomeScreen() {
     const [isCopied, setIsCopied] = useState(false);
     const [showAllPromos, setShowAllPromos] = useState(false);
 
+    // State Ví JobFlash trên Header (Theo ui_the_vi_jobflash_tren_trang_chu.md)
+    const [walletBalance, setWalletBalance] = useState<number>(250000);
+    const [isBalanceHidden, setIsBalanceHidden] = useState<boolean>(true); // Mặc định ẩn số dư (đóng mắt)
+
+    const handleToggleBalanceVisibility = async () => {
+        const next = !isBalanceHidden;
+        setIsBalanceHidden(next);
+        await AsyncStorage.setItem('jobflash_wallet_balance_hidden', String(next));
+    };
+
     // Chiều cao chuẩn của Header Gradient hiển thị trên màn hình
-    const VISIBLE_BG_HEIGHT = insets.top + 170;
+    const VISIBLE_BG_HEIGHT = insets.top + 215;
     // Đệm 500px phía trên đỉnh: Cố định cứng, kéo cỡ nào cũng không bị khoảng trắng
     const OVER_PULL_BUFFER = 500;
 
@@ -198,11 +157,21 @@ export default function RequesterHomeScreen() {
     // Tỉ lệ chuẩn 3:1 của ảnh banner (2172 x 724)
     const INTRO_BANNER_HEIGHT = Math.round(INTRO_BANNER_WIDTH / 3);
 
+    const promoItems = usePromotionStore((state) => state.promoItems);
+    const syncWithServer = usePromotionStore((state) => state.syncWithServer);
+    const carouselBanners = useBannerStore((state) => state.carouselItems);
+    const syncBannersWithServer = useBannerStore((state) => state.syncWithServer);
+
+    useEffect(() => {
+        syncWithServer();
+        syncBannersWithServer();
+    }, [syncWithServer, syncBannersWithServer]);
+
     // Kích thước card khuyến mãi: layout 2 card / hàng và xuống dòng (Grid 2 cột)
     const PROMO_GRID_GAP = 12;
     const PROMO_CARD_WIDTH = Math.floor((SCREEN_WIDTH - HORIZONTAL_PADDING * 2 - PROMO_GRID_GAP) / 2);
     const PROMO_CARD_IMG_HEIGHT = Math.round(PROMO_CARD_WIDTH * 0.92);
-    const displayedPromos = showAllPromos ? PROMO_BANNERS : PROMO_BANNERS.slice(0, 4);
+    const displayedPromos = showAllPromos ? promoItems : promoItems.slice(0, 4);
 
     // 8 Danh mục tương ứng đúng 100% với file png trong assets/icon-cate
     const CATEGORIES = [
@@ -219,9 +188,49 @@ export default function RequesterHomeScreen() {
     const activeJob = useJobTrackingStore((state) => state.activeJob);
     const [findingJob, setFindingJob] = useState<any>(null);
 
-    // Khôi phục trạng thái đơn đang hoạt động mỗi khi màn hình Home được focus (KHÔNG tự động nhảy sang màn hình Radar)
+    // Tính toán khoản tiền đang tạm giữ cho đơn đang tìm thợ hoặc đang chạy (Escrow Hold)
+    const isJobEscrowActive =
+        !!activeJob &&
+        (activeJob.paymentMethod === 'wallet' || !activeJob.paymentMethod) &&
+        ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS', 'finding_workers', 'on_the_way', 'in_progress', 'arrived'].includes(
+            activeJob.status
+        );
+    const heldAmount = isJobEscrowActive
+        ? Number(activeJob.totalPrice || 0)
+        : findingJob
+        ? Number(findingJob.totalWage || 0)
+        : 0;
+
+    // Khôi phục trạng thái đơn đang hoạt động & đồng bộ số dư ví mỗi khi màn hình Home được focus
     useFocusEffect(
         useCallback(() => {
+            syncWithServer();
+            syncBannersWithServer();
+
+            // Đồng bộ trạng thái ẩn/hiện số dư và số dư ví JobFlash (Mặc định ẩn số dư nếu chưa có thiết lập)
+            AsyncStorage.getItem('jobflash_wallet_balance_hidden').then((val) => {
+                if (val !== null) {
+                    setIsBalanceHidden(val === 'true');
+                } else {
+                    setIsBalanceHidden(true);
+                }
+            });
+            const uid = currentUser?.id || 'guest_user';
+            AsyncStorage.getItem(`jobflash_wallet_balance_${uid}`).then((saved) => {
+                if (saved) {
+                    const num = parseInt(saved, 10);
+                    if (!isNaN(num)) setWalletBalance(num);
+                }
+            });
+            JobFlashAPI.wallet
+                .getMyWallet()
+                .then((res) => {
+                    if (res && typeof res.depositBalance === 'number') {
+                        setWalletBalance(res.depositBalance);
+                        AsyncStorage.setItem(`jobflash_wallet_balance_${uid}`, String(res.depositBalance)).catch(() => {});
+                    }
+                })
+                .catch(() => {});
             JobFlashAPI.jobs
                 .getMyActiveJob()
                 .then((res) => {
@@ -471,60 +480,203 @@ export default function RequesterHomeScreen() {
                     </TouchableOpacity>
                 </View>
 
-                {/* THẺ ĐĂNG VIỆC NỔI BẬT (HERO ACTION CARD) */}
-                <View style={{ paddingHorizontal: 16 }}>
+                {/* CỤM HEADER VÍ JOBFLASH & AVATAR NGƯỜI DÙNG (Theo ui_the_vi_jobflash_tren_trang_chu.md) */}
+                <View
+                    style={{
+                        paddingHorizontal: 16,
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                    }}
+                >
+                    {/* 1.1 CỤM TRÁI: AVATAR NGƯỜI DÙNG TINH GỌN */}
                     <TouchableOpacity
-                        activeOpacity={0.88}
-                        onPress={() => ensureCanCreateNewJob(() => router.push('/(requester)/create'))}
-                        style={[
-                            {
-                                borderRadius: 22,
-                                backgroundColor: colors.surface,
-                                borderWidth: 1.5,
-                                borderColor: colors.border,
-                                paddingVertical: 16,
-                                paddingHorizontal: 18,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                justifyContent: 'space-between',
-                            },
-                            shadows.card,
-                        ]}
+                        activeOpacity={0.85}
+                        onPress={() => router.push('/(shared)/profile')}
+                        style={{
+                            position: 'relative',
+                            width: 50,
+                            height: 50,
+                            borderRadius: 25,
+                            backgroundColor: 'rgba(255, 255, 255, 0.25)',
+                            borderWidth: 2,
+                            borderColor: 'rgba(255, 255, 255, 0.65)',
+                            alignItems: 'center',
+                            justifyContent: 'center',
+                            marginRight: 12,
+                            flexShrink: 0,
+                        }}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 14, flex: 1, paddingRight: 10 }}>
+                        {currentUser?.avatarUrl || currentUser?.avatar ? (
+                            <Image
+                                source={{ uri: currentUser.avatarUrl || currentUser.avatar }}
+                                style={{ width: 46, height: 46, borderRadius: 23 }}
+                                contentFit="cover"
+                            />
+                        ) : (
                             <View
                                 style={{
                                     width: 46,
                                     height: 46,
                                     borderRadius: 23,
-                                    backgroundColor: colors.surfaceContainer,
+                                    backgroundColor: '#e0e7ff',
                                     alignItems: 'center',
                                     justifyContent: 'center',
                                 }}
                             >
-                                <Plus size={24} color={colors.primary} />
+                                <User size={26} color="#4f46e5" />
                             </View>
-                            <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
-                                    {language === 'vi' ? 'Đăng việc cần thợ ngay' : 'Post a Job Request'}
-                                </Text>
-                                <Text style={{ fontSize: 12, color: colors.textSecondary, marginTop: 3 }}>
-                                    {language === 'vi' ? 'Kết nối nhanh thợ uy tín quanh bạn trong 30 giây' : 'Connect with trusted local workers in 30s'}
-                                </Text>
-                            </View>
-                        </View>
+                        )}
 
+                        {/* Huy hiệu xác thực: Dấu tích xanh nhỏ góc trên bên phải avatar */}
                         <View
                             style={{
-                                width: 34,
-                                height: 34,
-                                borderRadius: 17,
-                                backgroundColor: colors.primary,
+                                position: 'absolute',
+                                top: -2,
+                                right: -2,
+                                width: 18,
+                                height: 18,
+                                borderRadius: 9,
+                                backgroundColor: '#10b981',
+                                borderWidth: 2,
+                                borderColor: '#ffffff',
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
                         >
-                            <ArrowRight size={17} color="#ffffff" />
+                            <Check size={10} color="#ffffff" strokeWidth={3.5} />
+                        </View>
+                    </TouchableOpacity>
+
+                    {/* 1.2 CỤM PHẢI: CARD VÍ KÍNH MỜ (FROSTED GLASS WALLET CARD) */}
+                    <TouchableOpacity
+                        activeOpacity={0.9}
+                        onPress={() => router.push('/(shared)/payment-methods')}
+                        style={{
+                            flex: 1,
+                            borderRadius: 18,
+                            backgroundColor: 'rgba(255, 255, 255, 0.16)',
+                            borderWidth: 1,
+                            borderColor: 'rgba(255, 255, 255, 0.28)',
+                            overflow: 'hidden',
+                            shadowColor: '#000000',
+                            shadowOffset: { width: 0, height: 4 },
+                            shadowOpacity: 0.12,
+                            shadowRadius: 10,
+                            elevation: 3,
+                        }}
+                    >
+                        {/* 2.1 HÀNG TRÊN CÙNG: Tiêu đề & Bảo mật hiển thị */}
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                paddingHorizontal: 14,
+                                paddingTop: 10,
+                                paddingBottom: 4,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 5 }}>
+                                <Wallet size={14} color="#ffffff" />
+                                <Text style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>
+                                    Ví JobFlash
+                                </Text>
+                                <ChevronRight size={13} color="#ffffff" strokeWidth={2.5} />
+                            </View>
+
+                            {/* Nút icon Con mắt (Bật/tắt ẩn số dư - vùng chạm 32x32px) */}
+                            <TouchableOpacity
+                                hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}
+                                activeOpacity={0.7}
+                                onPress={(e) => {
+                                    e.stopPropagation?.();
+                                    handleToggleBalanceVisibility();
+                                }}
+                                style={{
+                                    width: 32,
+                                    height: 32,
+                                    alignItems: 'center',
+                                    justifyContent: 'center',
+                                }}
+                            >
+                                {isBalanceHidden ? (
+                                    <EyeOff size={16} color="rgba(255, 255, 255, 0.85)" />
+                                ) : (
+                                    <Eye size={16} color="#ffffff" />
+                                )}
+                            </TouchableOpacity>
+                        </View>
+
+                        {/* 2.2 HÀNG GIỮA: Hiển thị Số dư khả dụng */}
+                        <View style={{ paddingHorizontal: 14, paddingBottom: 8 }}>
+                            <Text
+                                style={{
+                                    fontSize: 20,
+                                    fontWeight: '900',
+                                    color: '#ffffff',
+                                    letterSpacing: -0.5,
+                                }}
+                            >
+                                {isBalanceHidden
+                                    ? '*** *** đ'
+                                    : `${walletBalance.toLocaleString('vi-VN')} đ`}
+                            </Text>
+                        </View>
+
+                        {/* 2.3 HÀNG DƯỚI CÙNG: Dải trạng thái & Thao tác nhanh */}
+                        <View
+                            style={{
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'space-between',
+                                paddingHorizontal: 12,
+                                paddingVertical: 7,
+                                backgroundColor: 'rgba(0, 0, 0, 0.12)',
+                                borderTopWidth: 1,
+                                borderColor: 'rgba(255, 255, 255, 0.12)',
+                            }}
+                        >
+                            {/* Bên trái: Trạng thái dòng tiền */}
+                            {heldAmount > 0 ? (
+                                <Text
+                                    style={{
+                                        fontSize: 10,
+                                        fontWeight: '800',
+                                        color: '#fef08a',
+                                    }}
+                                >
+                                    TẠM GIỮ: {heldAmount.toLocaleString('vi-VN')} đ
+                                </Text>
+                            ) : (
+                                <Text
+                                    style={{
+                                        fontSize: 10,
+                                        fontWeight: '800',
+                                        color: '#a7f3d0',
+                                    }}
+                                >
+                                    SẴN SÀNG THANH TOÁN
+                                </Text>
+                            )}
+
+                            {/* Bên phải: Nút thao tác nhanh + Nạp tiền */}
+                            <TouchableOpacity
+                                activeOpacity={0.8}
+                                onPress={() => router.push('/(shared)/payment-methods')}
+                                style={{
+                                    backgroundColor: '#10b981',
+                                    paddingHorizontal: 9,
+                                    paddingVertical: 3.5,
+                                    borderRadius: 8,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    gap: 2,
+                                }}
+                            >
+                                <Text style={{ fontSize: 10.5, fontWeight: '800', color: '#ffffff' }}>
+                                    + Nạp tiền
+                                </Text>
+                            </TouchableOpacity>
                         </View>
                     </TouchableOpacity>
                 </View>
@@ -593,87 +745,108 @@ export default function RequesterHomeScreen() {
 
                 {/* SECTION 1: CAROUSEL BANNER GIỚI THIỆU DỊCH VỤ (VUỐT NGANG HERO CAROUSEL) */}
                 <View style={{ marginTop: 22 }}>
-                    <View
-                        style={{
-                            paddingHorizontal: 16,
-                            marginBottom: 10,
-                            flexDirection: 'row',
-                            alignItems: 'center',
-                            justifyContent: 'space-between',
-                        }}
-                    >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
-                            <Sparkles size={16} color={colors.primary} />
-                            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
-                                {language === 'vi' ? 'Khám phá dịch vụ JobFlash' : 'Explore JobFlash Services'}
-                            </Text>
-                        </View>
-                        <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary }}>
-                            {activeBannerIdx + 1} / {INTRODUCE_BANNERS.length}
-                        </Text>
-                    </View>
+                    {(() => {
+                        const displayBanners =
+                            carouselBanners && carouselBanners.length > 0
+                                ? carouselBanners
+                                : INTRODUCE_BANNERS;
+                        return (
+                            <>
+                                <View
+                                    style={{
+                                        paddingHorizontal: 16,
+                                        marginBottom: 10,
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        justifyContent: 'space-between',
+                                    }}
+                                >
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Sparkles size={16} color={colors.primary} />
+                                        <Text style={{ fontSize: 16, fontWeight: '800', color: colors.text }}>
+                                            {language === 'vi' ? 'Khám phá dịch vụ JobFlash' : 'Explore JobFlash Services'}
+                                        </Text>
+                                    </View>
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.textSecondary }}>
+                                        {activeBannerIdx + 1} / {displayBanners.length}
+                                    </Text>
+                                </View>
 
-                    {/* ScrollView Vuốt Ngang Banner Giới Thiệu (Thẻ chiếm 3/4 màn hình, không viền/background thừa) */}
-                    <ScrollView
-                        horizontal
-                        showsHorizontalScrollIndicator={false}
-                        decelerationRate="fast"
-                        snapToInterval={INTRO_BANNER_WIDTH + INTRO_BANNER_GAP}
-                        snapToAlignment="start"
-                        contentContainerStyle={{ paddingHorizontal: 16, gap: INTRO_BANNER_GAP }}
-                        onMomentumScrollEnd={(e) => {
-                            const offset = e.nativeEvent.contentOffset.x;
-                            const idx = Math.min(
-                                INTRODUCE_BANNERS.length - 1,
-                                Math.max(0, Math.round(offset / (INTRO_BANNER_WIDTH + INTRO_BANNER_GAP)))
-                            );
-                            setActiveBannerIdx(idx);
-                        }}
-                    >
-                        {INTRODUCE_BANNERS.map((banner) => (
-                            <TouchableOpacity
-                                key={banner.id}
-                                activeOpacity={0.88}
-                                onPress={() => router.push(banner.actionRoute as any)}
-                                style={{
-                                    width: INTRO_BANNER_WIDTH,
-                                    height: INTRO_BANNER_HEIGHT,
-                                    borderRadius: 14,
-                                    overflow: 'hidden',
-                                }}
-                            >
-                                <Image
-                                    source={banner.image}
-                                    style={{ width: '100%', height: '100%' }}
-                                    contentFit="cover"
-                                    transition={200}
-                                />
-                            </TouchableOpacity>
-                        ))}
-                    </ScrollView>
+                                {/* ScrollView Vuốt Ngang Banner Giới Thiệu */}
+                                <ScrollView
+                                    horizontal
+                                    showsHorizontalScrollIndicator={false}
+                                    decelerationRate="fast"
+                                    snapToInterval={INTRO_BANNER_WIDTH + INTRO_BANNER_GAP}
+                                    snapToAlignment="start"
+                                    contentContainerStyle={{ paddingHorizontal: 16, gap: INTRO_BANNER_GAP }}
+                                    onMomentumScrollEnd={(e) => {
+                                        const offset = e.nativeEvent.contentOffset.x;
+                                        const idx = Math.min(
+                                            displayBanners.length - 1,
+                                            Math.max(0, Math.round(offset / (INTRO_BANNER_WIDTH + INTRO_BANNER_GAP)))
+                                        );
+                                        setActiveBannerIdx(idx);
+                                    }}
+                                >
+                                    {displayBanners.map((banner) => (
+                                        <TouchableOpacity
+                                            key={banner.id}
+                                            activeOpacity={0.88}
+                                            onPress={() => {
+                                                if (banner.clickActionType === 'PROMOTION' && banner.clickActionTarget) {
+                                                    const targetPromo = promoItems.find(
+                                                        (p) => p.code.toUpperCase() === banner.clickActionTarget?.toUpperCase()
+                                                    );
+                                                    if (targetPromo) {
+                                                        setSelectedPromo(targetPromo);
+                                                        return;
+                                                    }
+                                                }
+                                                router.push(banner.actionRoute as any);
+                                            }}
+                                            style={{
+                                                width: INTRO_BANNER_WIDTH,
+                                                height: INTRO_BANNER_HEIGHT,
+                                                borderRadius: 14,
+                                                overflow: 'hidden',
+                                            }}
+                                        >
+                                            <Image
+                                                source={banner.image}
+                                                style={{ width: '100%', height: '100%' }}
+                                                contentFit="cover"
+                                                transition={200}
+                                            />
+                                        </TouchableOpacity>
+                                    ))}
+                                </ScrollView>
 
-                    {/* Pagination Dots */}
-                    <View
-                        style={{
-                            flexDirection: 'row',
-                            justifyContent: 'center',
-                            alignItems: 'center',
-                            gap: 6,
-                            marginTop: 10,
-                        }}
-                    >
-                        {INTRODUCE_BANNERS.map((_, idx) => (
-                            <View
-                                key={idx}
-                                style={{
-                                    width: activeBannerIdx === idx ? 22 : 6,
-                                    height: 5,
-                                    borderRadius: 3,
-                                    backgroundColor: activeBannerIdx === idx ? colors.primary : colors.border,
-                                }}
-                            />
-                        ))}
-                    </View>
+                                {/* Pagination Dots */}
+                                <View
+                                    style={{
+                                        flexDirection: 'row',
+                                        justifyContent: 'center',
+                                        alignItems: 'center',
+                                        gap: 6,
+                                        marginTop: 10,
+                                    }}
+                                >
+                                    {displayBanners.map((_, idx) => (
+                                        <View
+                                            key={idx}
+                                            style={{
+                                                width: activeBannerIdx === idx ? 22 : 6,
+                                                height: 5,
+                                                borderRadius: 3,
+                                                backgroundColor: activeBannerIdx === idx ? colors.primary : colors.border,
+                                            }}
+                                        />
+                                    ))}
+                                </View>
+                            </>
+                        );
+                    })()}
                 </View>
 
                 {/* SECTION 2: CARD ƯU ĐÃI & KHUYẾN MÃI - BỐ CỤC 2 ROW VÀ XUỐNG DÒNG (GRID 2 CỘT) */}
@@ -757,6 +930,25 @@ export default function RequesterHomeScreen() {
                                             {promo.badge}
                                         </Text>
                                     </View>
+
+                                    {/* Tag số lượt còn lại góc trên phải ảnh */}
+                                    {promo.remainingUses !== undefined && (
+                                        <View
+                                            style={{
+                                                position: 'absolute',
+                                                top: 8,
+                                                right: 8,
+                                                backgroundColor: 'rgba(15, 23, 42, 0.78)',
+                                                paddingHorizontal: 6,
+                                                paddingVertical: 3,
+                                                borderRadius: 6,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 9, fontWeight: '800', color: '#38bdf8' }}>
+                                                Còn {promo.remainingUses.toLocaleString('vi-VN')} lượt
+                                            </Text>
+                                        </View>
+                                    )}
                                 </View>
 
                                 {/* Phần Thông Tin Card Dọc */}
@@ -783,6 +975,32 @@ export default function RequesterHomeScreen() {
                                     >
                                         {promo.description}
                                     </Text>
+
+                                    {/* Hàng thông tin HSD & Số lượt còn lại */}
+                                    <View
+                                        style={{
+                                            flexDirection: 'row',
+                                            alignItems: 'center',
+                                            justifyContent: 'space-between',
+                                            marginTop: 6,
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 9.5, color: colors.textSecondary }}>
+                                            {promo.expiryText}
+                                        </Text>
+                                        <View
+                                            style={{
+                                                backgroundColor: isDark ? colors.surfaceContainer : '#eff6ff',
+                                                paddingHorizontal: 6,
+                                                paddingVertical: 1.5,
+                                                borderRadius: 4,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 9.5, fontWeight: '700', color: colors.primary }}>
+                                                Còn {(promo.remainingUses ?? 1000).toLocaleString('vi-VN')} lượt
+                                            </Text>
+                                        </View>
+                                    </View>
 
                                     {/* Hàng Mã Giảm & Nút Dùng Ngay */}
                                     <View
@@ -838,7 +1056,7 @@ export default function RequesterHomeScreen() {
                     </View>
 
                     {/* Nút Xem thêm / Thu gọn khi ở chế độ 2 row */}
-                    {!showAllPromos ? (
+                    {promoItems.length > 4 && (!showAllPromos ? (
                         <TouchableOpacity
                             onPress={() => setShowAllPromos(true)}
                             activeOpacity={0.75}
@@ -854,7 +1072,7 @@ export default function RequesterHomeScreen() {
                             }}
                         >
                             <Text style={{ fontSize: 12, fontWeight: '700', color: colors.primary }}>
-                                Xem thêm 1 ưu đãi khác ▾
+                                {`Xem thêm ${promoItems.length - 4} ưu đãi khác ▾`}
                             </Text>
                         </TouchableOpacity>
                     ) : (
@@ -876,7 +1094,7 @@ export default function RequesterHomeScreen() {
                                 Thu gọn về 2 hàng ▴
                             </Text>
                         </TouchableOpacity>
-                    )}
+                    ))}
                 </View>
 
                 {/* SECTION 3: THẺ CAM KẾT BẢO HIỂM CHẤT LƯỢNG FLASHCARE */}
@@ -1002,6 +1220,7 @@ export default function RequesterHomeScreen() {
                                         overflow: 'hidden',
                                         marginBottom: 14,
                                         backgroundColor: colors.surfaceContainer,
+                                        position: 'relative',
                                     }}
                                 >
                                     <Image
@@ -1009,6 +1228,23 @@ export default function RequesterHomeScreen() {
                                         style={{ width: '100%', height: '100%' }}
                                         contentFit="contain"
                                     />
+                                    {selectedPromo.remainingUses !== undefined && (
+                                        <View
+                                            style={{
+                                                position: 'absolute',
+                                                top: 10,
+                                                right: 10,
+                                                backgroundColor: 'rgba(15, 23, 42, 0.85)',
+                                                paddingHorizontal: 8,
+                                                paddingVertical: 4,
+                                                borderRadius: 8,
+                                            }}
+                                        >
+                                            <Text style={{ fontSize: 11, fontWeight: '800', color: '#38bdf8' }}>
+                                                Còn {selectedPromo.remainingUses.toLocaleString('vi-VN')} lượt
+                                            </Text>
+                                        </View>
+                                    )}
                                 </View>
 
                                 {/* Tiêu đề & Nội dung ưu đãi */}
@@ -1018,6 +1254,60 @@ export default function RequesterHomeScreen() {
                                 <Text style={{ fontSize: 13, color: colors.textSecondary, lineHeight: 19, marginBottom: 14 }}>
                                     {selectedPromo.description}
                                 </Text>
+
+                                {/* Hàng thông số Số lượt còn lại & Hạn dùng */}
+                                <View
+                                    style={{
+                                        flexDirection: 'row',
+                                        alignItems: 'center',
+                                        gap: 10,
+                                        marginBottom: 14,
+                                    }}
+                                >
+                                    <View
+                                        style={{
+                                            flex: 1,
+                                            paddingVertical: 10,
+                                            paddingHorizontal: 12,
+                                            borderRadius: 12,
+                                            backgroundColor: isDark ? colors.surfaceContainer : '#eff6ff',
+                                            borderWidth: 1,
+                                            borderColor: isDark ? colors.border : '#bfdbfe',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600' }}>
+                                            Số lượt còn lại
+                                        </Text>
+                                        <Text style={{ fontSize: 16, fontWeight: '900', color: colors.primary, marginTop: 2 }}>
+                                            {(selectedPromo.remainingUses ?? 1000).toLocaleString('vi-VN')}{' '}
+                                            <Text style={{ fontSize: 12, fontWeight: '600' }}>lượt</Text>
+                                        </Text>
+                                        {selectedPromo.maxUses !== undefined && (
+                                            <Text style={{ fontSize: 10, color: colors.textSecondary, marginTop: 2 }}>
+                                                Đã dùng {selectedPromo.usedCount ?? 0} / {selectedPromo.maxUses}
+                                            </Text>
+                                        )}
+                                    </View>
+
+                                    <View
+                                        style={{
+                                            flex: 1,
+                                            paddingVertical: 10,
+                                            paddingHorizontal: 12,
+                                            borderRadius: 12,
+                                            backgroundColor: isDark ? colors.surfaceContainer : '#f8fafc',
+                                            borderWidth: 1,
+                                            borderColor: isDark ? colors.border : '#e2e8f0',
+                                        }}
+                                    >
+                                        <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '600' }}>
+                                            Thời hạn áp dụng
+                                        </Text>
+                                        <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text, marginTop: 4 }}>
+                                            {selectedPromo.expiryText}
+                                        </Text>
+                                    </View>
+                                </View>
 
                                 {/* Ô Mã Khuyến Mãi Có Nút Sao Chép */}
                                 <View

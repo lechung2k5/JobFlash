@@ -1,0 +1,367 @@
+import React, { useState, useEffect } from 'react';
+import { AuthProvider, useAuth } from './context/AuthContext';
+import { LoginPage } from './pages/Login/LoginPage';
+import { Sidebar, NavTab } from './components/layout/Sidebar';
+import { TopHeader } from './components/layout/TopHeader';
+import { DashboardPage } from './pages/Dashboard/DashboardPage';
+import { AccountsPage } from './pages/Accounts/AccountsPage';
+import { PromotionsPage } from './pages/Promotions/PromotionsPage';
+import { BannersPage } from './pages/Banners/BannersPage';
+import initialPromotionsData from './data/promotions.json';
+import initialBannersData from './data/banners.json';
+import {
+  initialUsers,
+  initialOrders,
+  initialVouchers,
+  initialBanners,
+} from './data/mockData';
+import { User, Order, Voucher, AppBanner } from './types';
+
+// Helper: Tải vouchers bền vững từ localStorage -> promotions.json -> mockData
+const getStoredVouchers = (): Voucher[] => {
+  try {
+    const saved = localStorage.getItem('jobflash_vouchers');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Lỗi nạp vouchers từ localStorage:', err);
+  }
+  return (initialPromotionsData as Voucher[]) || initialVouchers;
+};
+
+// Helper: Tải banners từ localStorage -> banners.json -> mockData
+const getStoredBanners = (): AppBanner[] => {
+  try {
+    const saved = localStorage.getItem('jobflash_banners');
+    if (saved) {
+      const parsed = JSON.parse(saved);
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        return parsed;
+      }
+    }
+  } catch (err) {
+    console.error('Lỗi nạp banners từ localStorage:', err);
+  }
+  return (initialBannersData as AppBanner[]) || initialBanners;
+};
+
+const AdminApp: React.FC = () => {
+  const { isAuthenticated } = useAuth();
+  const [currentTab, setCurrentTab] = useState<NavTab>('dashboard');
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Centralized interactive state matching Mobile App
+  const [users, setUsers] = useState<User[]>(initialUsers);
+  const [orders, setOrders] = useState<Order[]>(initialOrders);
+  const [vouchers, setVouchers] = useState<Voucher[]>(getStoredVouchers);
+  const [banners, setBanners] = useState<AppBanner[]>(getStoredBanners);
+
+  // Hàm đồng bộ hai chiều vouchers: Lưu localStorage và gọi API ghi vào file đĩa
+  const syncVouchers = (updatedList: Voucher[]) => {
+    try {
+      localStorage.setItem('jobflash_vouchers', JSON.stringify(updatedList));
+    } catch (err) {
+      console.error('Lỗi lưu vouchers vào localStorage:', err);
+    }
+    fetch('/api/sync-promotions', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vouchers: updatedList }),
+    }).catch((err) => {
+      console.log('[WebAdmin] Đồng bộ nền sang file/app:', err);
+    });
+
+    fetch('http://localhost:3001/api/v1/admin/vouchers/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ vouchers: updatedList }),
+    }).catch(() => {});
+  };
+
+  // Hàm đồng bộ hai chiều banners: Lưu localStorage và gọi API ghi vào file đĩa
+  const syncBanners = (updatedList: AppBanner[]) => {
+    try {
+      localStorage.setItem('jobflash_banners', JSON.stringify(updatedList));
+    } catch (err) {
+      console.error('Lỗi lưu banners vào localStorage:', err);
+    }
+    fetch('/api/sync-banners', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ banners: updatedList }),
+    }).catch((err) => {
+      console.log('[WebAdmin] Đồng bộ nền sang file banners/app:', err);
+    });
+
+    fetch('http://localhost:3001/api/v1/admin/banners/sync', {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ banners: updatedList }),
+    }).catch(() => {});
+  };
+
+  // Khi tải trang: Nạp dữ liệu đồng bộ mới nhất từ server nếu có
+  useEffect(() => {
+    fetch('/api/sync-promotions')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const local = localStorage.getItem('jobflash_vouchers');
+          if (!local) {
+            setVouchers(data);
+            localStorage.setItem('jobflash_vouchers', JSON.stringify(data));
+          }
+        }
+      })
+      .catch(() => {});
+
+    fetch('/api/sync-banners')
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (Array.isArray(data) && data.length > 0) {
+          const local = localStorage.getItem('jobflash_banners');
+          if (!local) {
+            setBanners(data);
+            localStorage.setItem('jobflash_banners', JSON.stringify(data));
+          }
+        }
+      })
+      .catch(() => {});
+  }, []);
+
+  if (!isAuthenticated) {
+    return <LoginPage />;
+  }
+
+  // Count active running orders
+  const activeOrdersCount = orders.filter((o) =>
+    ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(o.status)
+  ).length;
+
+  // Toggle user active / banned
+  const handleToggleUserStatus = (userId: string) => {
+    setUsers((prev) =>
+      prev.map((u) => {
+        if (u.id === userId) {
+          const newStatus = u.status === 'BANNED' ? 'ACTIVE' : 'BANNED';
+          return { ...u, status: newStatus };
+        }
+        return u;
+      })
+    );
+  };
+
+  // 3.3. Admin Force Cancel Order
+  const handleForceCancelOrder = (
+    orderId: string,
+    reason: string,
+    refundFull: boolean,
+    workerComp: number
+  ) => {
+    let targetOrder: Order | undefined;
+    setOrders((prev) =>
+      prev.map((o) => {
+        if (o.id === orderId) {
+          targetOrder = o;
+          return {
+            ...o,
+            status: 'CANCELLED',
+            cancelledBy: 'ADMIN',
+            cancelReason: `[Admin can thiệp]: ${reason}`,
+            refundAmount: refundFull ? o.totalWage : 0,
+            workerCompensation: workerComp,
+          };
+        }
+        return o;
+      })
+    );
+
+    if (targetOrder) {
+      const orderWage = targetOrder.totalWage;
+      setUsers((prev) =>
+        prev.map((u) => {
+          if (u.id === targetOrder?.customerId) {
+            const currentHeld = u.wallet.heldBalance || 0;
+            const currentAvail = u.wallet.availableBalance || 0;
+            const refund = refundFull ? orderWage : 0;
+            return {
+              ...u,
+              wallet: {
+                ...u.wallet,
+                heldBalance: Math.max(0, currentHeld - orderWage),
+                availableBalance: currentAvail + refund,
+              },
+            };
+          }
+          if (
+            u.id === targetOrder?.workerId ||
+            targetOrder?.assignedWorkers?.some((w) => w.id === u.id || w.name === u.fullName)
+          ) {
+            return {
+              ...u,
+              status: 'ACTIVE',
+              wallet: {
+                ...u.wallet,
+                availableBalance: u.wallet.availableBalance + workerComp,
+              },
+            };
+          }
+          return u;
+        })
+      );
+    }
+  };
+
+  // Toggle Voucher
+  const handleToggleVoucher = (id: string) => {
+    setVouchers((prev) => {
+      const updated = prev.map((v) => (v.id === id ? { ...v, isActive: !v.isActive } : v));
+      syncVouchers(updated);
+      return updated;
+    });
+  };
+
+  // Save / Add Voucher
+  const handleSaveVoucher = (voucher: Voucher) => {
+    setVouchers((prev) => {
+      const exists = prev.some((v) => v.id === voucher.id);
+      const updated = exists ? prev.map((v) => (v.id === voucher.id ? voucher : v)) : [voucher, ...prev];
+      syncVouchers(updated);
+      return updated;
+    });
+  };
+
+  // Reorder Vouchers list
+  const handleReorderVouchers = (newVouchers: Voucher[]) => {
+    setVouchers(newVouchers);
+    syncVouchers(newVouchers);
+  };
+
+  // Lưu hoặc tạo mới 1 banner
+  const handleSaveBanner = (banner: AppBanner) => {
+    setBanners((prev) => {
+      const exists = prev.some((b) => b.id === banner.id);
+      let updated: AppBanner[];
+      if (exists) {
+        updated = prev.map((b) => (b.id === banner.id ? banner : b));
+      } else {
+        updated = [...prev, { ...banner, order: prev.length + 1 }];
+      }
+      syncBanners(updated);
+      return updated;
+    });
+  };
+
+  // Bật/tắt hiển thị banner
+  const handleToggleBanner = (id: string) => {
+    setBanners((prev) => {
+      const updated = prev.map((b) => (b.id === id ? { ...b, isActive: !b.isActive } : b));
+      syncBanners(updated);
+      return updated;
+    });
+  };
+
+  // Xóa banner
+  const handleDeleteBanner = (id: string) => {
+    setBanners((prev) => {
+      const updated = prev.filter((b) => b.id !== id).map((b, i) => ({ ...b, order: i + 1 }));
+      syncBanners(updated);
+      return updated;
+    });
+  };
+
+  // Sắp xếp lại thứ tự banner
+  const handleReorderBanners = (newBanners: AppBanner[]) => {
+    const reordered = newBanners.map((b, idx) => ({ ...b, order: idx + 1 }));
+    setBanners(reordered);
+    syncBanners(reordered);
+  };
+
+  // Quick jump from Dashboard order click to Accounts page
+  const handleOpenOrder = (order: Order) => {
+    setCurrentTab('accounts');
+    setSearchQuery(order.id);
+  };
+
+  return (
+    <div className="min-h-screen bg-[#0b0f19] text-slate-100 flex relative overflow-x-hidden">
+      {/* Background Subtle Ambient Tints */}
+      <div className="fixed inset-0 pointer-events-none overflow-hidden z-0">
+        <div className="absolute -top-40 -left-40 w-[600px] h-[600px] bg-blue-600/10 rounded-full blur-[140px]" />
+        <div className="absolute top-1/3 -right-40 w-[550px] h-[550px] bg-sky-600/10 rounded-full blur-[150px]" />
+        <div className="absolute -bottom-40 left-1/4 w-[500px] h-[500px] bg-blue-700/10 rounded-full blur-[160px]" />
+      </div>
+
+      {/* 280px Fixed Frosted Glass Sidebar */}
+      <Sidebar
+        currentTab={currentTab}
+        onTabChange={setCurrentTab}
+        ordersBadge={activeOrdersCount}
+      />
+
+      {/* Main Content Area */}
+      <div className="flex-1 ml-[280px] flex flex-col min-h-screen relative z-10">
+        {/* 64px Fixed Frosted Glass Top Header */}
+        <TopHeader
+          searchQuery={searchQuery}
+          onSearch={setSearchQuery}
+        />
+
+        {/* Content Outlet */}
+        <main className="flex-1 pt-20 px-6 sm:px-8 max-w-[1600px] w-full mx-auto">
+          {currentTab === 'dashboard' && (
+            <DashboardPage
+              orders={orders}
+              onOpenOrder={handleOpenOrder}
+              onNavigateToAccounts={() => setCurrentTab('accounts')}
+            />
+          )}
+
+          {currentTab === 'accounts' && (
+            <AccountsPage
+              users={users}
+              orders={orders}
+              onToggleUserStatus={handleToggleUserStatus}
+              onForceCancelOrder={handleForceCancelOrder}
+              selectedOrderIdFromGlobal={searchQuery.startsWith('#JF') ? searchQuery : null}
+              onSyncUsers={(newUsers) => setUsers(newUsers)}
+            />
+          )}
+
+          {currentTab === 'promotions' && (
+            <PromotionsPage
+              vouchers={vouchers}
+              onToggleVoucher={handleToggleVoucher}
+              onSaveVoucher={handleSaveVoucher}
+              onReorderVouchers={handleReorderVouchers}
+            />
+          )}
+
+          {currentTab === 'banners' && (
+            <BannersPage
+              banners={banners}
+              vouchers={vouchers}
+              onToggleBanner={handleToggleBanner}
+              onSaveBanner={handleSaveBanner}
+              onDeleteBanner={handleDeleteBanner}
+              onReorderBanners={handleReorderBanners}
+              onSaveBanners={handleReorderBanners}
+            />
+          )}
+        </main>
+      </div>
+    </div>
+  );
+};
+
+export default function App() {
+  return (
+    <AuthProvider>
+      <AdminApp />
+    </AuthProvider>
+  );
+}

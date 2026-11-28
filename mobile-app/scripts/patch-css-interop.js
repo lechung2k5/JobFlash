@@ -27,7 +27,12 @@ if (fs.existsSync(wrapJsxPath)) {
             const React = require("react");
             return React.createElement(type, props, ...(props && props.children ? (Array.isArray(props.children) ? props.children : [props.children]) : []));
         }
-        return fn.call(fn, type, props, ...rest);`
+        try {
+            return fn.call(fn, type, props, ...rest);
+        } catch (err) {
+            const React = require("react");
+            return React.createElement(type, props, ...(props && props.children ? (Array.isArray(props.children) ? props.children : [props.children]) : []));
+        }`
         );
         fs.writeFileSync(wrapJsxPath, content, 'utf8');
         console.log('[patch-css-interop] Patched wrap-jsx.js for React 19 compatibility.');

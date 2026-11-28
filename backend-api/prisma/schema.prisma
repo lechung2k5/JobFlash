@@ -73,6 +73,7 @@ model User {
   assignments    JobAssignment[]
   messages       Message[]
   supportTickets SupportTicket[]
+  walletTransactions WalletTransaction[]
 
   @@map("users")
 }
@@ -149,14 +150,35 @@ model UserWallet {
   userId         String    @unique
   user           User      @relation(fields: [userId], references: [id], onDelete: Cascade)
   
-  depositBalance Decimal   @default(0) @db.Decimal(12, 2) // Tiền thợ nạp trước
+  depositBalance  Decimal   @default(0) @db.Decimal(12, 2) // Tiền trong Ví JobFlash (dùng chi tiêu hoặc tích lũy)
+  earningsBalance Decimal   @default(0) @db.Decimal(12, 2) // Tiền thù lao ca làm việc của thợ chưa rút về ví
   debtBalance    Decimal   @default(0) @db.Decimal(12, 2) // Nợ hoa hồng 10% ca làm
   debtLimit      Decimal   @default(200000) @db.Decimal(12, 2) // Hạn mức nợ (200.000đ)
   debtDueDate    DateTime? // Hạn chót thanh toán nợ
+  lastAutoSettledAt DateTime? // Mốc thời gian hệ thống tự động quyết toán rút tiền gần nhất
 
   updatedAt      DateTime  @updatedAt
 
   @@map("user_wallets")
+}
+
+// -----------------------------------------------------------------------------
+// 3.1. LỊCH SỬ GIAO DỊCH VÍ (WALLET_TRANSACTIONS)
+// -----------------------------------------------------------------------------
+model WalletTransaction {
+  id             String   @id @default(uuid())
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  type           String   // "DEPOSIT", "WITHDRAW", "AUTO_SETTLEMENT"
+  amount         Decimal  @db.Decimal(12, 2)
+  feeDeducted    Decimal  @default(0) @db.Decimal(12, 2)
+  netAmount      Decimal  @db.Decimal(12, 2)
+  destination    String?  // Tài khoản ngân hàng / ví liên kết
+  status         String   @default("COMPLETED")
+  description    String?
+  createdAt      DateTime @default(now())
+
+  @@map("wallet_transactions")
 }
 
 // -----------------------------------------------------------------------------

@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 80 80" width="80" height="80" fill="none">
+  <!-- Nền tròn pastel dịu mắt -->
+  <circle cx="40" cy="40" r="38" fill="#F0F9FF" stroke="#E0F2FE" stroke-width="1.5"/>
+  <!-- Thân xe Van kín -->
+  <path d="M16 30 C16 28 17.5 26.5 19.5 26.5 H48 C49.5 26.5 53 28 56 32 L62 38 C64 40.5 65 42 65 44 V48 H16 Z" fill="#3B82F6"/>
+  <!-- Khoang hàng thùng kín có vạch phân cách -->
+  <rect x="18" y="29" width="28" height="17" rx="1.5" fill="#EFF6FF" opacity="0.9"/>
+  <line x1="32" y1="29" x2="32" y2="46" stroke="#CBD5E1" stroke-width="1.5"/>
+  <!-- Kính cabin trước -->
+  <path d="M49 29 H53 L59 37 H49 Z" fill="#BAE6FD"/>
+  <!-- Đèn trước -->
+  <rect x="63" y="42" width="3" height="4" rx="1" fill="#FDE047"/>
+  <!-- Khung gầm & Hốc bánh -->
+  <path d="M14 48 H20 C20 44 28 44 28 48 H48 C48 44 56 44 56 48 H66 V51 H14 Z" fill="#1E293B"/>
+  <!-- Bánh xe -->
+  <circle cx="24" cy="52" r="8" fill="#334155"/>
+  <circle cx="24" cy="52" r="4" fill="#CBD5E1"/>
+  <circle cx="24" cy="52" r="1.5" fill="#1E293B"/>
+  <circle cx="52" cy="52" r="8" fill="#334155"/>
+  <circle cx="52" cy="52" r="4" fill="#CBD5E1"/>
+  <circle cx="52" cy="52" r="1.5" fill="#1E293B"/>
+</svg>

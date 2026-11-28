@@ -1,0 +1,46 @@
+[
+  {
+    "id": "banner-1795791560813",
+    "order": 1,
+    "title": "Tuần lễ vàng!",
+    "subtitle": "Áp dụng ngay hôm nay!",
+    "imageUrl": "https://res.cloudinary.com/flrt2adu/image/upload/v1795791541/jobflash/banners/isrps7ccz7bwttwimg3b.jpg",
+    "badgeText": "MỚI",
+    "clickActionType": "PROMOTION",
+    "clickActionTarget": "WEEK10",
+    "isActive": true
+  },
+  {
+    "id": "intro-1",
+    "order": 2,
+    "title": "Thợ nhanh JobFlash",
+    "subtitle": "Có mặt ngay trong 30 - 60 phút • Tìm nhân sự phục vụ hỏa tốc",
+    "imageUrl": "/assets/banner-introduce/banner-1.png",
+    "badgeText": "HỎA TỐC",
+    "clickActionType": "SERVICE",
+    "clickActionTarget": "Sửa chữa & Cứu hộ",
+    "isActive": true
+  },
+  {
+    "id": "intro-2",
+    "order": 3,
+    "title": "Bảo hiểm FlashCare",
+    "subtitle": "Thợ xác minh NFC - Đổi thợ trong 15p nếu không hài lòng",
+    "imageUrl": "/assets/banner-introduce/banner-2.png",
+    "badgeText": "AN TÂM",
+    "clickActionType": "NOTICE",
+    "clickActionTarget": "FlashCare Bảo hiểm rủi ro 100%",
+    "isActive": true
+  },
+  {
+    "id": "intro-3",
+    "order": 4,
+    "title": "Đa dạng ngành nghề",
+    "subtitle": "8 nhóm dịch vụ phục vụ mọi nhu cầu gia đình và công việc",
+    "imageUrl": "/assets/banner-introduce/banner-3.png",
+    "badgeText": "TIỆN ÍCH",
+    "clickActionType": "PROMOTION",
+    "clickActionTarget": "FLASH20K",
+    "isActive": true
+  }
+]

@@ -265,41 +265,6 @@ export default function ProfileScreen() {
         return language === 'vi' ? 'Chưa cập nhật' : 'Not set';
     };
 
-    // Chuyển đổi vai trò linh hoạt: Người thuê việc <-> Đối tác thợ
-    const handleSwitchRole = async () => {
-        const nextRole = isWorker ? 'requester' : 'worker';
-
-        // NẾU CHUYỂN SANG THỢ MÀ CHƯA CÓ CCCD: Bắt buộc cập nhật CCCD mới cho vào app
-        if (nextRole === 'worker' && !hasWorkerIdCard) {
-            Alert.alert(
-                language === 'vi' ? 'Yêu cầu xác minh CCCD' : 'Worker ID Verification Required',
-                language === 'vi'
-                    ? 'Thông tin cá nhân từ người thuê việc đã được tự động điền sẵn. Bạn chỉ cần chụp ảnh rõ nét 2 mặt CCCD để hoàn tất hồ sơ và vào nhận việc!'
-                    : 'Personal details have been auto-filled. Please verify your ID card to complete your worker profile and begin working!',
-                [
-                    { text: t('common.cancel'), style: 'cancel' },
-                    {
-                        text: language === 'vi' ? 'Cập nhật CCCD ngay' : 'Verify ID Now',
-                        onPress: () => {
-                            setRole('worker');
-                            router.push('/(auth)/profile-setup');
-                        },
-                    },
-                ]
-            );
-            return;
-        }
-
-        try {
-            await JobFlashAPI.users.switchRole(nextRole);
-        } catch (e: any) {
-            console.warn('Lỗi switchRole backend:', e?.message);
-        }
-
-        setRole(nextRole);
-        router.replace(nextRole === 'worker' ? '/(worker)' : '/(requester)');
-    };
-
     const handleLogout = () => {
         Alert.alert(
             t('profile.logoutConfirmTitle'),
@@ -333,61 +298,62 @@ export default function ProfileScreen() {
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
             <View style={{ flex: 1, position: 'relative' }}>
                 <ScrollView contentContainerStyle={{ paddingBottom: 120 }} showsVerticalScrollIndicator={false}>
-                    {/* Thanh tiêu đề & Nút chuyển đổi vai trò */}
+                    {/* Thanh tiêu đề căn giữa */}
                     <View
                         style={{
-                            padding: 16,
+                            paddingHorizontal: 16,
+                            paddingVertical: 12,
                             borderBottomWidth: 1,
                             borderColor: colors.border,
                             flexDirection: 'row',
                             alignItems: 'center',
                             justifyContent: 'space-between',
                             backgroundColor: colors.surface,
+                            position: 'relative',
                         }}
                     >
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
-                            <TouchableOpacity
-                                onPress={() => router.canGoBack() ? router.back() : router.replace(isWorker ? '/(worker)' : '/(requester)')}
-                                style={{
-                                    width: 40,
-                                    height: 40,
-                                    borderRadius: 20,
-                                    backgroundColor: colors.surfaceContainer,
-                                    borderWidth: 1,
-                                    borderColor: colors.border,
-                                    alignItems: 'center',
-                                    justifyContent: 'center',
-                                }}
-                                hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
-                            >
-                                <ArrowLeft size={20} color={colors.text} />
-                            </TouchableOpacity>
+                        <TouchableOpacity
+                            onPress={() => router.canGoBack() ? router.back() : router.replace(isWorker ? '/(worker)' : '/(requester)')}
+                            style={{
+                                width: 40,
+                                height: 40,
+                                borderRadius: 20,
+                                backgroundColor: colors.surfaceContainer,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                zIndex: 2,
+                            }}
+                            hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                        >
+                            <ArrowLeft size={20} color={colors.text} />
+                        </TouchableOpacity>
+
+                        {/* Tiêu đề căn giữa tuyệt đối */}
+                        <View
+                            pointerEvents="none"
+                            style={{
+                                position: 'absolute',
+                                left: 0,
+                                right: 0,
+                                top: 0,
+                                bottom: 0,
+                                flexDirection: 'row',
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                                gap: 6,
+                                zIndex: 1,
+                            }}
+                        >
                             <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text }}>
                                 {t('profile.title')}
                             </Text>
                             {isRefreshing && <ActivityIndicator size="small" color={colors.primary} />}
                         </View>
 
-                        <TouchableOpacity
-                            activeOpacity={0.8}
-                            onPress={handleSwitchRole}
-                            style={{
-                                paddingHorizontal: 12,
-                                paddingVertical: 6,
-                                borderRadius: 9999,
-                                backgroundColor: colors.surfaceContainer,
-                                flexDirection: 'row',
-                                alignItems: 'center',
-                                gap: 6,
-                                borderWidth: 1,
-                                borderColor: colors.border,
-                            }}
-                        >
-                            <RefreshCw size={13} color={isWorker ? colors.secondary : colors.primary} />
-                            <Text style={{ fontSize: 12, fontWeight: '700', color: isWorker ? colors.secondary : colors.primary }}>
-                                {isWorker ? t('profile.switchToRequester') : t('profile.switchToWorker')}
-                            </Text>
-                        </TouchableOpacity>
+                        {/* Spacer 40px giữ cân bằng đối xứng */}
+                        <View style={{ width: 40, height: 40 }} />
                     </View>
 
                     {/* Thẻ tóm tắt hồ sơ: Ảnh đại diện + Tên + SĐT + Đánh giá */}
@@ -484,6 +450,38 @@ export default function ProfileScreen() {
                                     </View>
                                 </View>
                             </View>
+
+                            {/* Nút chuyển đổi vai trò nhanh giữa Thợ và Người thuê */}
+                            <TouchableOpacity
+                                activeOpacity={0.85}
+                                onPress={async () => {
+                                    const nextRole = isWorker ? 'requester' : 'worker';
+                                    try {
+                                        await JobFlashAPI.users.switchRole(nextRole);
+                                    } catch {}
+                                    setRole(nextRole);
+                                    router.replace(nextRole === 'worker' ? '/(worker)' : '/(requester)');
+                                }}
+                                style={{
+                                    marginTop: 14,
+                                    paddingTop: 12,
+                                    borderTopWidth: 1,
+                                    borderColor: colors.border,
+                                    flexDirection: 'row',
+                                    alignItems: 'center',
+                                    justifyContent: 'space-between',
+                                }}
+                            >
+                                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                                    <RefreshCw size={16} color={isWorker ? colors.primary : colors.secondary} />
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: isWorker ? colors.primary : colors.secondary }}>
+                                        {isWorker
+                                            ? (language === 'vi' ? 'Chuyển sang chế độ Người thuê' : 'Switch to Requester Mode')
+                                            : (language === 'vi' ? 'Chuyển sang chế độ Đối tác Thợ' : 'Switch to Worker Mode')}
+                                    </Text>
+                                </View>
+                                <ChevronRight size={16} color={colors.textSecondary} />
+                            </TouchableOpacity>
                         </View>
                     </View>
 
@@ -576,8 +574,8 @@ export default function ProfileScreen() {
                         </View>
                     </View>
 
-                    {/* KHỐI 2: TÌNH TRẠNG CĂN CƯỚC CÔNG DÂN (CCCD) - Tạm ẩn trên Web */}
-                    {Platform.OS !== 'web' && (
+                    {/* KHỐI 2: TÌNH TRẠNG CĂN CƯỚC CÔNG DÂN (CCCD) - Chỉ hiển thị cho tài khoản Thợ */}
+                    {isWorker && Platform.OS !== 'web' && (
                     <View style={{ paddingHorizontal: 16, marginBottom: 14 }}>
                         <View
                             style={[
