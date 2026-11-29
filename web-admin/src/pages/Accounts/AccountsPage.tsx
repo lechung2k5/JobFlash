@@ -331,6 +331,46 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
     return true;
   });
 
+  // Sắp xếp tài khoản có đơn hàng gần nhất lên đầu
+  const latestOrderByKey = new Map<string, number>();
+  const bumpLatestOrder = (key: string | undefined, ts: number) => {
+    if (!key || !ts) return;
+    const prev = latestOrderByKey.get(key) || 0;
+    if (ts > prev) latestOrderByKey.set(key, ts);
+  };
+  for (const o of orders) {
+    const ts = Date.parse(o.createdAt) || 0;
+    if (!ts) continue;
+    bumpLatestOrder(`id:${o.customerId}`, ts);
+    if (o.customerPhone) bumpLatestOrder(`phone:${o.customerPhone.replace(/\s/g, '')}`, ts);
+    if (o.workerId) bumpLatestOrder(`id:${o.workerId}`, ts);
+    if (o.workerPhone) bumpLatestOrder(`phone:${o.workerPhone.replace(/\s/g, '')}`, ts);
+    if (Array.isArray(o.assignedWorkers)) {
+      for (const w of o.assignedWorkers) {
+        if (w.id) bumpLatestOrder(`id:${w.id}`, ts);
+        if (w.phone) bumpLatestOrder(`phone:${w.phone.replace(/\s/g, '')}`, ts);
+      }
+    }
+  }
+  const getUserLatestOrderTs = (u: User): number => {
+    let best = Math.max(
+      latestOrderByKey.get(`id:${u.id}`) || 0,
+      latestOrderByKey.get(`phone:${u.phone.replace(/\s/g, '')}`) || 0
+    );
+    if (Array.isArray(u.orders)) {
+      for (const o of u.orders) {
+        const ts = Date.parse(o.createdAt) || 0;
+        if (ts > best) best = ts;
+      }
+    }
+    return best;
+  };
+  filteredUsers.sort((a, b) => {
+    const diff = getUserLatestOrderTs(b) - getUserLatestOrderTs(a);
+    if (diff !== 0) return diff;
+    return (b.totalOrders || 0) - (a.totalOrders || 0);
+  });
+
   // Tự động quay về trang 1 khi thay đổi bộ lọc hoặc từ khóa tìm kiếm
   useEffect(() => {
     setCurrentPage(1);
@@ -758,7 +798,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* Drawer Chi tiết Tài khoản (Slide-over 960px) - Phong cách Frosted Glass */}
       {selectedUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[80] overflow-hidden flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div
             ref={drawerRef}
             className="w-full max-w-[960px] bg-[#0d111f] border-l border-slate-800 h-full flex flex-col shadow-2xl relative overflow-y-auto animate-in slide-in-from-right duration-250 text-slate-200"

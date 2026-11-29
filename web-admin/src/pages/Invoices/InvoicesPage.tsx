@@ -685,7 +685,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
       {/* MỤC 3: DRAWER "XEM CHI TIẾT HÓA ĐƠN DỊCH VỤ" (Slide-over Drawer 580px - 640px) */}
       {selectedOrder && (
-        <div className="fixed inset-0 z-50 overflow-hidden">
+        <div className="fixed inset-0 z-[80] overflow-hidden">
           {/* Backdrop tối mờ */}
           <div
             onClick={() => setSelectedOrder(null)}
