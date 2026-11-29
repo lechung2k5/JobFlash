@@ -133,15 +133,17 @@ export default function WorkerOnDutyScreen() {
     useEffect(() => {
         if (!activeData.jobId) return;
         SocketClient.emit('job:join_room', { jobId: activeData.jobId });
-        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string }) => {
-            if (data?.jobId === activeData.jobId) {
-                useJobTrackingStore.getState().setActiveWorkerAssignment(null);
-                Alert.alert(
-                    language === 'vi' ? 'Đơn đã được hủy' : 'Gig Cancelled',
-                    language === 'vi' ? 'Khách hàng đã hủy yêu cầu này.' : 'The client cancelled this gig.',
-                    [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
-                );
-            }
+        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string; reason?: string }) => {
+            if (data?.jobId && data.jobId !== activeData.jobId) return;
+            useJobTrackingStore.getState().setActiveWorkerAssignment(null);
+            const cancelReasonText = data?.reason || 'Đơn hàng này đã bị can thiệp hủy bởi Quản trị viên hệ thống.';
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Gig Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"\n\nBạn sẽ được điều hướng về màn hình chính.`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
+            );
         });
         return () => {
             offCancelled();

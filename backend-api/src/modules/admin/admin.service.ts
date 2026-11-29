@@ -319,11 +319,32 @@ export class AdminService {
         totalWage: Number(j.totalWage),
         wagePerWorker: Number(j.wagePerWorker),
         paymentMethod: formatPaymentMethod(j.paymentMethod),
-        status: j.status === 'ONDUTY' ? (assignment?.status || 'IN_PROGRESS') : j.status,
+        status: (() => {
+          if (j.status === 'CANCELLED') return 'CANCELLED';
+          if (j.status === 'COMPLETED') return 'COMPLETED';
+          if (j.status === 'FINDING_WORKERS') return 'FINDING_WORKERS';
+          if (assignment?.status) {
+            if (assignment.status === 'ASSIGNED') return 'ON_THE_WAY';
+            return assignment.status;
+          }
+          return j.status === 'ONDUTY' ? 'IN_PROGRESS' : j.status;
+        })(),
         acceptedAt: assignment?.createdAt ? assignment.createdAt.toISOString() : undefined,
-        startedAt: assignment?.startedAt ? assignment.startedAt.toISOString() : undefined,
+        startedAt: assignment?.startedAt
+          ? assignment.startedAt.toISOString()
+          : assignment?.status === 'ARRIVED'
+          ? assignment.updatedAt.toISOString()
+          : undefined,
         completedAt: assignment?.completedAt ? assignment.completedAt.toISOString() : undefined,
         cancelledAt: j.status === 'CANCELLED' ? j.updatedAt.toISOString() : undefined,
+        cancelReason: (() => {
+          if (j.status !== 'CANCELLED') return undefined;
+          const match = j.description?.match(/\[Lý do hủy\]:\s*([^\n]+)/);
+          return match ? match[1].trim() : undefined;
+        })(),
+        cancelledBy: (j.status === 'CANCELLED'
+          ? (j.description?.includes('[Admin can thiệp]') ? 'ADMIN' : 'CUSTOMER')
+          : undefined) as 'ADMIN' | 'CUSTOMER' | undefined,
         createdAt: j.createdAt.toISOString(),
       };
     });
@@ -602,6 +623,9 @@ export class AdminService {
         where: { id: targetJobId },
         data: {
           status: JobStatus.CANCELLED,
+          description: job.description
+            ? `${job.description}\n[Lý do hủy]: ${reason}`
+            : `[Lý do hủy]: ${reason}`,
         },
       });
 
@@ -623,7 +647,7 @@ export class AdminService {
     });
 
     // Bắn realtime hủy đơn và thông báo cho cả Admin lẫn Mobile App
-    this.realtimeGateway.notifyJobCancelled(targetJobId);
+    this.realtimeGateway.notifyJobCancelled(targetJobId, reason);
     this.realtimeGateway.notifyOrderStatusChanged(targetJobId, 'CANCELLED', { reason });
     this.realtimeGateway.notifyOrdersUpdated();
 

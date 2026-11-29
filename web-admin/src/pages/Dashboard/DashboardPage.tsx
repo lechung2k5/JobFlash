@@ -39,7 +39,7 @@ import {
   serviceCategoryDistribution,
 } from '../../data/mockData';
 import { Order, DashboardStats } from '../../types';
-import { formatCurrency, formatShortCurrency, getCategoryDisplayName } from '../../utils/format';
+import { formatCurrency, formatShortCurrency, getCategoryDisplayName, getOrderStatusInfo } from '../../utils/format';
 
 interface DashboardPageProps {
   orders: Order[];
@@ -642,29 +642,17 @@ export const DashboardPage: React.FC<DashboardPageProps> = ({
                           <span className="px-2 py-0.5 rounded bg-slate-800 text-slate-300 font-medium text-[10px] border border-slate-700">
                             {getCategoryDisplayName(order.category)}
                           </span>
-                          <span
-                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
-                              order.status === 'COMPLETED'
-                                ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
-                                : order.status === 'IN_PROGRESS'
-                                ? 'bg-blue-950/60 text-blue-400 border border-blue-500/30'
-                                : order.status === 'ON_THE_WAY'
-                                ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
-                                : order.status === 'FINDING_WORKERS'
-                                ? 'bg-sky-950/60 text-sky-400 border border-sky-500/30'
-                                : 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                            }`}
-                          >
-                            {order.status === 'COMPLETED'
-                              ? 'Đã hoàn thành'
-                              : order.status === 'IN_PROGRESS'
-                              ? 'Đang thực hiện'
-                              : order.status === 'ON_THE_WAY'
-                              ? 'Thợ đang đến'
-                              : order.status === 'FINDING_WORKERS'
-                              ? 'Đang quét thợ'
-                              : 'Đã hủy'}
-                          </span>
+                          {(() => {
+                            const statusInfo = getOrderStatusInfo(order.status);
+                            return (
+                              <span
+                                className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${statusInfo.badgeClass}`}
+                              >
+                                <span className={`w-1 h-1 rounded-full ${statusInfo.dotClass}`} />
+                                {statusInfo.label}
+                              </span>
+                            );
+                          })()}
                         </div>
                         <p className="font-semibold text-white mt-1 truncate">{order.title}</p>
                         <div className="text-[11px] text-slate-400 mt-0.5 flex items-center gap-3">

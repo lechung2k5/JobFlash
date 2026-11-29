@@ -430,6 +430,19 @@ export default function RequesterRadarScreen() {
             }
         });
 
+        const offJobCancelled = SocketClient.on('job:cancelled', (payload: any) => {
+            if (!isMounted) return;
+            if (activeJobIdRef.current && payload?.jobId && payload.jobId !== activeJobIdRef.current) return;
+            const cancelReasonText = payload?.reason || 'Đơn hàng đã bị can thiệp hủy bởi Quản trị viên.';
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Gig Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [{ text: 'OK', onPress: () => router.replace('/(requester)') }]
+            );
+        });
+
         // Polling dự phòng mỗi 3s đề phòng Socket bị lỡ sự kiện job:accepted
         const pollTimer = activeJobId
             ? setInterval(() => {
@@ -447,6 +460,7 @@ export default function RequesterRadarScreen() {
             if (pollTimer) clearInterval(pollTimer);
             offAccepted();
             offWorkerCancelled();
+            offJobCancelled();
         };
     }, [screenState, activeJobId]);
 

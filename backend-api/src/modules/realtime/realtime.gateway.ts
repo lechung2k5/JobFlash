@@ -272,12 +272,15 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   }
 
   // Báo hủy đơn (bắn cả vào phòng của đơn lẫn toàn bộ kênh thợ để đóng màn hình nổ đơn ngay lập tức)
-  notifyJobCancelled(jobId: string) {
-    this.server.emit('job:cancelled', { jobId });
+  notifyJobCancelled(jobId: string, reason?: string) {
+    this.server.emit('job:cancelled', { jobId, reason });
+    this.server.to(`job_${jobId}`).emit('job:cancelled', { jobId, reason });
     this.server.emit('jobs:updated', { jobId });
     this.server.to('admin_room').emit('admin:order_status_changed', {
       orderId: jobId,
       status: 'CANCELLED',
+      reason,
+      cancelledAt: new Date().toISOString(),
     });
     this.server.to('admin_room').emit('admin:orders_updated');
   }

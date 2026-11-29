@@ -179,6 +179,26 @@ export default function RequesterTrackingScreen() {
         });
         unsubscribers.push(offWorkerCancelled);
 
+        // Lắng nghe lệnh hủy đơn từ Quản trị viên (Web Admin can thiệp) hoặc Hệ thống
+        const offJobCancelled = SocketClient.on('job:cancelled', (payload: any) => {
+            if (payload?.jobId && payload.jobId !== activeJob.id) return;
+            const cancelReasonText = payload?.reason || 'Đơn hàng đã bị can thiệp hủy bởi Quản trị viên hệ thống.';
+            cancelJob(cancelReasonText);
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Order Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"\n\nTiền tạm giữ (nếu có) đã được đối soát hoàn trả vào ví của bạn.`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [
+                    {
+                        text: 'OK',
+                        onPress: () => router.replace('/(requester)'),
+                    },
+                ]
+            );
+        });
+        unsubscribers.push(offJobCancelled);
+
         return () => {
             unsubscribers.forEach((fn) => fn());
         };

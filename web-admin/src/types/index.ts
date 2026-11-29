@@ -53,6 +53,7 @@ export interface User {
 export type OrderStatus =
   | 'FINDING_WORKERS' // Đang quét tìm thợ (có thể hủy)
   | 'ON_THE_WAY'      // Thợ đang di chuyển (có thể hủy)
+  | 'ARRIVED'         // Thợ đã đến nơi (chờ bắt đầu làm)
   | 'IN_PROGRESS'     // Đang thực hiện (có thể hủy)
   | 'COMPLETED'       // Đã hoàn thành nghiệm thu
   | 'CANCELLED';      // Đã hủy

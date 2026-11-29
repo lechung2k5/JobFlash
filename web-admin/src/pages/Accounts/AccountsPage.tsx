@@ -41,7 +41,7 @@ import {
   ChevronRight,
 } from 'lucide-react';
 import { User, Order, UserRole, UserStatus, OrderStatus, AssignedWorker } from '../../types';
-import { formatCurrency, formatDateTime, getCategoryDisplayName, getPaymentMethodDisplay } from '../../utils/format';
+import { formatCurrency, formatDateTime, getCategoryDisplayName, getPaymentMethodDisplay, getOrderStatusInfo } from '../../utils/format';
 import { CustomPagination } from '../../components/common/CustomPagination';
 export { CustomPagination };
 
@@ -973,7 +973,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
               {(() => {
                 const allUserOrders = getUserOrders(selectedUser);
                 const activeOrders = allUserOrders.filter((o) =>
-                  ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(o.status)
+                  ['FINDING_WORKERS', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'].includes(o.status)
                 );
                 const completedOrders = allUserOrders.filter((o) => o.status === 'COMPLETED');
                 const displayedOrders =
@@ -1051,7 +1051,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
                         </div>
                       ) : (
                         paginatedDrawerOrders.map((order) => {
-                          const isCancelable = ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(
+                          const isCancelable = ['FINDING_WORKERS', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'].includes(
                             order.status
                           );
 
@@ -1100,29 +1100,17 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
                                       {getCategoryDisplayName(order.category)}
                                     </span>
                                   )}
-                                  <span
-                                    className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold ${
-                                      order.status === 'COMPLETED'
-                                        ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
-                                        : order.status === 'IN_PROGRESS'
-                                        ? 'bg-blue-950/60 text-blue-400 border border-blue-500/30'
-                                        : order.status === 'ON_THE_WAY'
-                                        ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
-                                        : order.status === 'FINDING_WORKERS'
-                                        ? 'bg-indigo-950/60 text-indigo-400 border border-indigo-500/30'
-                                        : 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                                    }`}
-                                  >
-                                    {order.status === 'COMPLETED'
-                                      ? 'Đã hoàn thành'
-                                      : order.status === 'IN_PROGRESS'
-                                      ? 'Đang thực hiện'
-                                      : order.status === 'ON_THE_WAY'
-                                      ? 'Thợ đang di chuyển'
-                                      : order.status === 'FINDING_WORKERS'
-                                      ? 'Đang quét tìm thợ'
-                                      : 'Đã hủy'}
-                                  </span>
+                                  {(() => {
+                                    const statusInfo = getOrderStatusInfo(order.status);
+                                    return (
+                                      <span
+                                        className={`px-2.5 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1 ${statusInfo.badgeClass}`}
+                                      >
+                                        <span className={`w-1 h-1 rounded-full ${statusInfo.dotClass}`} />
+                                        {statusInfo.label}
+                                      </span>
+                                    );
+                                  })()}
                                 </div>
 
                                 <div className="flex items-center gap-2.5 self-start sm:self-auto">
@@ -1261,7 +1249,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* Modal Xác nhận Hủy Đơn Khẩn Cấp - Frosted Glass */}
       {orderToCancel && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] overflow-hidden flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
             {/* Modal Header */}
             <div className="flex items-start gap-3">
@@ -1389,7 +1377,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* Modal 1: Xác nhận Khóa Tài Khoản (Dark Glass Modal - Mục 1.3 Đặc tả) */}
       {lockModalUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
             {/* Modal Header */}
             <div className="flex items-start gap-3">
@@ -1500,7 +1488,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
             {/* Cảnh báo nếu tài khoản đang có đơn chạy */}
             {(() => {
               const activeJobs = getUserOrders(lockModalUser).filter((o) =>
-                ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(o.status)
+                ['FINDING_WORKERS', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'].includes(o.status)
               );
               if (activeJobs.length === 0) return null;
               return (
@@ -1538,7 +1526,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* Modal 2: Xác nhận Mở Khóa Tài Khoản (Dark Glass Modal - Mục 1.3 Đặc tả) */}
       {unlockModalUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[100] overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
             {/* Modal Header */}
             <div className="flex items-start gap-3">

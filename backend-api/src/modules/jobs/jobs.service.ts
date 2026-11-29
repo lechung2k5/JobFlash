@@ -452,7 +452,7 @@ export class JobsService {
       await tx.debtLog.deleteMany({ where: { jobId } });
       await tx.job.delete({ where: { id: jobId } });
     });
-    this.realtimeGateway.notifyJobCancelled(jobId);
+    this.realtimeGateway.notifyJobCancelled(jobId, 'Khách hàng đã hủy yêu cầu tìm thợ');
     return { success: true, deletedJobId: jobId };
   }
 
@@ -648,7 +648,7 @@ export class JobsService {
       data: {
         status,
         ...(pickupImageUrl ? { pickupImageUrl } : {}),
-        ...(status === AssignmentStatus.IN_PROGRESS && !assignment.startedAt
+        ...((status === AssignmentStatus.IN_PROGRESS || status === AssignmentStatus.ARRIVED) && !assignment.startedAt
           ? { startedAt: new Date() }
           : {}),
       },
@@ -659,6 +659,7 @@ export class JobsService {
       assignmentId,
       workerId,
       status,
+      startedAt: updated.startedAt ? updated.startedAt.toISOString() : new Date().toISOString(),
       ...(pickupImageUrl ? { pickupImageUrl } : {}),
     });
 

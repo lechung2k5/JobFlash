@@ -308,7 +308,7 @@ const AdminApp: React.FC = () => {
 
   // Count active running orders
   const activeOrdersCount = orders.filter((o) =>
-    ['FINDING_WORKERS', 'ON_THE_WAY', 'IN_PROGRESS'].includes(o.status)
+    ['FINDING_WORKERS', 'ON_THE_WAY', 'ARRIVED', 'IN_PROGRESS'].includes(o.status)
   ).length;
 
   // Toggle user active / banned

@@ -37,6 +37,7 @@ import {
   formatDate,
   getCategoryDisplayName,
   getPaymentMethodDisplay,
+  getOrderStatusInfo,
 } from '../../utils/format';
 import { CustomPagination } from '../../components/common/CustomPagination';
 
@@ -86,6 +87,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   // Modal hủy đơn khẩn cấp
   const [isCancelModalOpen, setIsCancelModalOpen] = useState(false);
   const [cancelReason, setCancelReason] = useState('Khách yêu cầu hủy do thay đổi kế hoạch');
+  const [customCancelReason, setCustomCancelReason] = useState('');
   const [refundFull, setRefundFull] = useState(true);
   const [workerComp, setWorkerComp] = useState(30000);
 
@@ -163,7 +165,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
     const total = orders.length;
     const completed = orders.filter((o) => o.status === 'COMPLETED').length;
     const active = orders.filter((o) =>
-      ['IN_PROGRESS', 'ON_THE_WAY', 'FINDING_WORKERS'].includes(o.status)
+      ['IN_PROGRESS', 'ARRIVED', 'ON_THE_WAY', 'FINDING_WORKERS'].includes(o.status)
     ).length;
     const cancelled = orders.filter((o) => o.status === 'CANCELLED').length;
     const totalAmount = orders
@@ -213,7 +215,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
         if (statusFilter === 'COMPLETED' && order.status !== 'COMPLETED') return false;
         if (
           statusFilter === 'ACTIVE' &&
-          !['IN_PROGRESS', 'ON_THE_WAY'].includes(order.status)
+          !['IN_PROGRESS', 'ARRIVED', 'ON_THE_WAY'].includes(order.status)
         )
           return false;
         if (statusFilter === 'FINDING_WORKERS' && order.status !== 'FINDING_WORKERS') return false;
@@ -265,13 +267,18 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
   // Xử lý xác nhận hủy đơn
   const handleConfirmCancel = () => {
     if (!selectedOrder || !onForceCancelOrder) return;
-    onForceCancelOrder(selectedOrder.id, cancelReason, refundFull, workerComp);
+    const finalReason =
+      cancelReason === 'Lý do khác'
+        ? (customCancelReason.trim() || 'Yêu cầu can thiệp từ quản trị viên')
+        : cancelReason;
+    const targetId = selectedOrder.rawId || selectedOrder.id;
+    onForceCancelOrder(targetId, finalReason, refundFull, workerComp);
     setSelectedOrder((prev) =>
       prev
         ? {
             ...prev,
             status: 'CANCELLED',
-            cancelReason: `[Admin can thiệp]: ${cancelReason}`,
+            cancelReason: `[Admin can thiệp]: ${finalReason}`,
             refundAmount: refundFull ? prev.totalWage : 0,
             workerCompensation: workerComp,
           }
@@ -629,30 +636,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
                       {/* Cột 5: Trạng thái */}
                       <td className="py-3.5 px-4 text-center whitespace-nowrap">
-                        <span
-                          className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${
-                            order.status === 'COMPLETED'
-                              ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
-                              : order.status === 'IN_PROGRESS'
-                              ? 'bg-blue-950/60 text-blue-400 border border-blue-500/30'
-                              : order.status === 'ON_THE_WAY'
-                              ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
-                              : order.status === 'FINDING_WORKERS'
-                              ? 'bg-indigo-950/60 text-indigo-400 border border-indigo-500/30'
-                              : 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                          }`}
-                        >
-                          <span className="w-1.5 h-1.5 rounded-full bg-current" />
-                          {order.status === 'COMPLETED'
-                            ? 'Đã hoàn thành'
-                            : order.status === 'IN_PROGRESS'
-                            ? 'Đang thực hiện'
-                            : order.status === 'ON_THE_WAY'
-                            ? 'Thợ đang tới'
-                            : order.status === 'FINDING_WORKERS'
-                            ? 'Đang quét thợ'
-                            : 'Đã hủy'}
-                        </span>
+                        {(() => {
+                          const statusInfo = getOrderStatusInfo(order.status);
+                          return (
+                            <span
+                              className={`inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full text-[11px] font-bold ${statusInfo.badgeClass}`}
+                            >
+                              <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} />
+                              {statusInfo.label}
+                            </span>
+                          );
+                        })()}
                       </td>
 
                       {/* Cột 6: Thao tác (Nút pill tím mờ 👁 Xem chi tiết theo đặc tả) */}
@@ -748,30 +742,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                     </div>
 
                     {/* Pill trạng thái hiện tại */}
-                    <span
-                      className={`px-3 py-1 rounded-full text-[11px] font-bold ${
-                        selectedOrder.status === 'COMPLETED'
-                          ? 'bg-emerald-950/60 text-emerald-400 border border-emerald-500/30'
-                          : selectedOrder.status === 'IN_PROGRESS'
-                          ? 'bg-blue-950/60 text-blue-400 border border-blue-500/30'
-                          : selectedOrder.status === 'ON_THE_WAY'
-                          ? 'bg-amber-950/60 text-amber-400 border border-amber-500/30'
-                          : selectedOrder.status === 'FINDING_WORKERS'
-                          ? 'bg-indigo-950/60 text-indigo-400 border border-indigo-500/30'
-                          : 'bg-rose-950/60 text-rose-400 border border-rose-500/30'
-                      }`}
-                    >
-                      ●{' '}
-                      {selectedOrder.status === 'COMPLETED'
-                        ? 'Đã hoàn thành'
-                        : selectedOrder.status === 'IN_PROGRESS'
-                        ? 'Đang thực hiện'
-                        : selectedOrder.status === 'ON_THE_WAY'
-                        ? 'Thợ đang di chuyển'
-                        : selectedOrder.status === 'FINDING_WORKERS'
-                        ? 'Đang quét thợ'
-                        : 'Đã hủy'}
-                    </span>
+                    {(() => {
+                      const statusInfo = getOrderStatusInfo(selectedOrder.status);
+                      return (
+                        <span
+                          className={`px-3 py-1 rounded-full text-[11px] font-bold flex items-center gap-1.5 ${statusInfo.badgeClass}`}
+                        >
+                          <span className={`w-1.5 h-1.5 rounded-full ${statusInfo.dotClass}`} />
+                          {statusInfo.label}
+                        </span>
+                      );
+                    })()}
                   </div>
 
                   {/* Timeline xử lý quy trình gọn */}
@@ -820,6 +801,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                             ? 'bg-emerald-950/40 border-emerald-500/30 text-emerald-300'
                             : selectedOrder.status === 'FINDING_WORKERS'
                             ? 'bg-slate-900/80 border-slate-800 text-slate-500'
+                            : selectedOrder.status === 'ARRIVED'
+                            ? 'bg-cyan-950/40 border-cyan-500/30 text-cyan-300'
                             : 'bg-blue-950/40 border-blue-500/30 text-blue-300'
                         }`}
                       >
@@ -840,6 +823,8 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                               : 'Đã hủy'
                             : selectedOrder.status === 'FINDING_WORKERS'
                             ? 'Chưa nhận'
+                            : selectedOrder.status === 'ARRIVED'
+                            ? 'Chờ bắt đầu'
                             : 'Đang làm'}
                         </p>
                       </div>
@@ -1113,7 +1098,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
               </div>
 
               {/* KHỐI 5 / FOOTER DRAWER: NÚT HÀNH ĐỘNG BỔ SUNG (Mục 3.4) */}
-              {['IN_PROGRESS', 'ON_THE_WAY', 'FINDING_WORKERS'].includes(selectedOrder.status) && (
+              {['IN_PROGRESS', 'ARRIVED', 'ON_THE_WAY', 'FINDING_WORKERS'].includes(selectedOrder.status) && (
                 <div className="p-4 border-t border-slate-800 bg-[#111625]/90 flex items-center justify-between gap-3">
                   <div className="text-[11px] text-slate-400">
                     <p className="text-amber-400 font-semibold flex items-center gap-1">
@@ -1139,7 +1124,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
       {/* MODAL HỦY HÓA ĐƠN KHẨN CẤP */}
       {isCancelModalOpen && selectedOrder && (
-        <div className="fixed inset-0 z-60 overflow-hidden flex items-center justify-center p-4">
+        <div className="fixed inset-0 z-[100] overflow-hidden flex items-center justify-center p-4">
           <div
             onClick={() => setIsCancelModalOpen(false)}
             className="absolute inset-0 bg-black/70 backdrop-blur-xs"
@@ -1183,7 +1168,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                   <option value="Yêu cầu can thiệp từ quản trị viên">
                     Yêu cầu can thiệp từ quản trị viên
                   </option>
+                  <option value="Lý do khác">Lý do khác (Nhập chi tiết)</option>
                 </select>
+                {cancelReason === 'Lý do khác' && (
+                  <input
+                    type="text"
+                    value={customCancelReason}
+                    onChange={(e) => setCustomCancelReason(e.target.value)}
+                    placeholder="Nhập lý do hủy chi tiết từ quản trị viên..."
+                    className="w-full h-10 px-3 mt-2 rounded-xl bg-slate-900 border border-slate-700 text-white placeholder-slate-500 focus:outline-none text-xs"
+                  />
+                )}
               </div>
 
               <div className="p-3 rounded-xl bg-slate-900/60 border border-slate-800 space-y-2">

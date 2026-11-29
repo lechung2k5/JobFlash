@@ -115,11 +115,14 @@ export default function WorkerAlertScreen() {
     // Tự động đóng màn hình nổ đơn ngay nếu khách hàng hủy đơn
     useEffect(() => {
         if (!params.jobId) return;
-        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string }) => {
+        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string; reason?: string }) => {
             if (data?.jobId === params.jobId) {
+                const cancelReasonText = data?.reason || 'Yêu cầu tìm thợ này đã bị hủy bởi hệ thống.';
                 Alert.alert(
                     language === 'vi' ? 'Đơn đã được hủy' : 'Gig Cancelled',
-                    language === 'vi' ? 'Khách hàng vừa hủy yêu cầu tìm thợ này.' : 'The customer has cancelled this request.',
+                    language === 'vi'
+                        ? `Thông báo hủy đơn:\n"${cancelReasonText}"`
+                        : `Cancellation notice:\n"${cancelReasonText}"`,
                     [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
                 );
             }
