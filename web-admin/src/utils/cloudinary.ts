@@ -4,6 +4,8 @@
  * Key: 323423557554366
  */
 
+import { BACKEND_URL, getAdminAuthHeaders } from './api';
+
 export interface CloudinaryUploadResult {
   url: string;
   publicId?: string;
@@ -67,9 +69,9 @@ export async function uploadImageToCloudinary(
 
   // 1. Thử gọi Backend API nếu backend đang chạy
   try {
-    const backendRes = await fetch('http://localhost:3001/api/v1/upload/image', {
+    const backendRes = await fetch(`${BACKEND_URL}/api/v1/upload/image`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: getAdminAuthHeaders({ 'Content-Type': 'application/json' }),
       body: JSON.stringify({ file: base64Data, folder }),
     });
 

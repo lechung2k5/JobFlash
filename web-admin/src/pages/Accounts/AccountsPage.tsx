@@ -29,9 +29,28 @@ import {
   Sparkles,
   Database,
   ExternalLink,
+  Lock,
+  Unlock,
 } from 'lucide-react';
 import { User, Order, UserRole, UserStatus, OrderStatus, AssignedWorker } from '../../types';
 import { formatCurrency, formatDateTime } from '../../utils/format';
+import { ADMIN_API, adminFetch } from '../../utils/api';
+
+const customerLockReasons = [
+  'Đặt đơn ảo / hủy đơn liên tục sau khi thợ đã di chuyển tới điểm hẹn',
+  'Ngôn ngữ/hành vi thiếu chuẩn mực',
+  'Gian lận khuyến mãi/voucher',
+  'Không thanh toán chi phí đã nghiệm thu (đơn tiền mặt)',
+  'Lý do khác',
+];
+
+const workerLockReasons = [
+  'Nhận việc nhưng không đến điểm hẹn / tự ý bỏ ngang công việc',
+  'Thu thêm phụ phí / tiền vật tư sai quy định',
+  'Hồ sơ CCCD / tay nghề không hợp lệ',
+  'Điểm đánh giá thấp kèm nhiều khiếu nại',
+  'Lý do khác',
+];
 
 interface AccountsPageProps {
   users: User[];
@@ -88,7 +107,12 @@ export const UserAvatar: React.FC<UserAvatarProps> = ({
         </div>
       )}
       {isOnline && (
-        <span className="absolute -bottom-0.5 -right-0.5 w-3 h-3 bg-emerald-500 rounded-full ring-2 ring-slate-900"></span>
+        <span
+          title="Đang hoạt động"
+          className={`absolute -bottom-0.5 -right-0.5 ${
+            size === 'lg' ? 'w-4 h-4' : 'w-3 h-3'
+          } bg-emerald-500 rounded-full ring-2 ring-slate-900 shadow-[0_0_8px_rgba(16,185,129,0.8)]`}
+        ></span>
       )}
     </div>
   );
@@ -114,6 +138,13 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
   // Drawer state
   const [selectedUser, setSelectedUser] = useState<User | null>(null);
 
+  // Tự động đồng bộ selectedUser khi users cập nhật realtime qua Socket.io
+  useEffect(() => {
+    if (!selectedUser) return;
+    const fresh = users.find((u) => u.id === selectedUser.id);
+    if (fresh) setSelectedUser(fresh);
+  }, [users]);
+
   // Force Cancel Modal state
   const [orderToCancel, setOrderToCancel] = useState<Order | null>(null);
   const [cancelReason, setCancelReason] = useState<string>('Khách yêu cầu qua tổng đài hỗ trợ');
@@ -122,11 +153,102 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
   const [workerComp, setWorkerComp] = useState<number>(0);
   const [cancelToast, setCancelToast] = useState<string | null>(null);
 
+  // Lock / Unlock Account Modals
+  const [lockModalUser, setLockModalUser] = useState<User | null>(null);
+  const [unlockModalUser, setUnlockModalUser] = useState<User | null>(null);
+  const [lockDuration, setLockDuration] = useState<'24h' | '7d' | '30d' | 'permanent'>('7d');
+  const [lockReason, setLockReason] = useState<string>('');
+  const [customLockReason, setCustomLockReason] = useState<string>('');
+  const [isSubmittingLock, setIsSubmittingLock] = useState<boolean>(false);
+
+  const openLockModal = (user: User) => {
+    const reasons = user.role === 'CUSTOMER' ? customerLockReasons : workerLockReasons;
+    setLockReason(reasons[0]);
+    setCustomLockReason('');
+    setLockDuration('7d');
+    setLockModalUser(user);
+  };
+
+  const handleConfirmLock = async () => {
+    if (!lockModalUser) return;
+    setIsSubmittingLock(true);
+
+    let lockedUntil: string | null = null;
+    const now = Date.now();
+    if (lockDuration === '24h') lockedUntil = new Date(now + 24 * 3600 * 1000).toISOString();
+    else if (lockDuration === '7d') lockedUntil = new Date(now + 7 * 24 * 3600 * 1000).toISOString();
+    else if (lockDuration === '30d') lockedUntil = new Date(now + 30 * 24 * 3600 * 1000).toISOString();
+
+    const finalReason =
+      lockReason === 'Lý do khác'
+        ? customLockReason.trim() || 'Vi phạm điều khoản dịch vụ JobFlash'
+        : customLockReason.trim()
+          ? `${lockReason}: ${customLockReason.trim()}`
+          : lockReason;
+
+    try {
+      await adminFetch(`${ADMIN_API}/users/${lockModalUser.id}/lock`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          durationType: lockDuration,
+          lockedUntil,
+          reason: finalReason,
+        }),
+      });
+    } catch (e) {
+      console.warn('Lỗi gọi API khóa tài khoản:', e);
+    }
+
+    if (onSyncUsers) {
+      onSyncUsers(
+        users.map((u) =>
+          u.id === lockModalUser.id
+            ? { ...u, status: 'BANNED', lockReason: finalReason, lockedUntil, isOnline: false }
+            : u
+        )
+      );
+    }
+
+    setCancelToast(`Đã khóa tài khoản ${lockModalUser.fullName} thành công!`);
+    setLockModalUser(null);
+    setIsSubmittingLock(false);
+    setTimeout(() => setCancelToast(null), 3500);
+  };
+
+  const handleConfirmUnlock = async () => {
+    if (!unlockModalUser) return;
+    setIsSubmittingLock(true);
+
+    try {
+      await adminFetch(`${ADMIN_API}/users/${unlockModalUser.id}/unlock`, {
+        method: 'POST',
+      });
+    } catch (e) {
+      console.warn('Lỗi gọi API mở khóa tài khoản:', e);
+    }
+
+    if (onSyncUsers) {
+      onSyncUsers(
+        users.map((u) =>
+          u.id === unlockModalUser.id
+            ? { ...u, status: 'ACTIVE', lockReason: undefined, lockedUntil: undefined }
+            : u
+        )
+      );
+    }
+
+    setCancelToast(`Đã mở khóa tài khoản ${unlockModalUser.fullName} thành công!`);
+    setUnlockModalUser(null);
+    setIsSubmittingLock(false);
+    setTimeout(() => setCancelToast(null), 3500);
+  };
+
   // Thử đồng bộ dữ liệu nếu Backend đang chạy
   const handleRefreshBackend = async () => {
     setIsSyncing(true);
     try {
-      const res = await fetch('http://localhost:3001/api/v1/admin/users');
+      const res = await adminFetch(`${ADMIN_API}/users`);
       if (res.ok) {
         const data = await res.json();
         if (Array.isArray(data) && data.length > 0) {
@@ -252,14 +374,10 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
           </p>
         </div>
 
-        <button
-          onClick={handleRefreshBackend}
-          disabled={isSyncing}
-          className="px-4 py-2.5 rounded-xl bg-[#131827] hover:bg-slate-800 text-slate-200 text-xs font-bold flex items-center gap-2 transition-all self-start sm:self-auto border border-slate-800 shadow-sm"
-        >
-          <RefreshCw className={`w-3.5 h-3.5 text-blue-500 ${isSyncing ? 'animate-spin' : ''}`} />
-          <span>{isSyncing ? 'Đang đồng bộ...' : 'Làm mới & Đồng bộ'}</span>
-        </button>
+        <div className="px-3.5 py-2 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-xs font-bold flex items-center gap-2 self-start sm:self-auto">
+          <span className="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+          <span>Live Realtime</span>
+        </div>
       </div>
 
       {/* Tabs & Filters Bar - Frosted Glass Panel */}
@@ -452,13 +570,34 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
                     {/* Action */}
                     <td className="py-3.5 px-5 text-right">
-                      <button
-                        onClick={() => setSelectedUser(user)}
-                        className="px-3 py-1.5 rounded-xl bg-blue-950/50 text-blue-400 hover:bg-blue-600 hover:text-white transition-all font-semibold flex items-center gap-1.5 ml-auto border border-blue-500/30 shadow-sm"
-                      >
-                        <Eye className="w-3.5 h-3.5" />
-                        <span>Xem chi tiết</span>
-                      </button>
+                      <div className="flex items-center justify-end gap-2">
+                        {user.status === 'BANNED' ? (
+                          <button
+                            onClick={() => setUnlockModalUser(user)}
+                            className="px-2.5 py-1.5 rounded-xl bg-emerald-950/50 text-emerald-400 hover:bg-emerald-600 hover:text-white transition-all font-semibold flex items-center gap-1 border border-emerald-500/30"
+                            title="Mở khóa tài khoản"
+                          >
+                            <Unlock className="w-3.5 h-3.5" />
+                            <span>Mở khóa</span>
+                          </button>
+                        ) : (
+                          <button
+                            onClick={() => openLockModal(user)}
+                            className="px-2.5 py-1.5 rounded-xl bg-rose-950/40 text-rose-400 hover:bg-rose-600 hover:text-white transition-all font-semibold flex items-center gap-1 border border-rose-500/30"
+                            title="Khóa tài khoản"
+                          >
+                            <Lock className="w-3.5 h-3.5" />
+                            <span>Khóa</span>
+                          </button>
+                        )}
+                        <button
+                          onClick={() => setSelectedUser(user)}
+                          className="px-3 py-1.5 rounded-xl bg-blue-950/50 text-blue-400 hover:bg-blue-600 hover:text-white transition-all font-semibold flex items-center gap-1.5 border border-blue-500/30 shadow-sm"
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          <span>Xem chi tiết</span>
+                        </button>
+                      </div>
                     </td>
                   </tr>
                 ))
@@ -470,7 +609,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* 3.2. Drawer Chi tiết Tài khoản (Slide-over 960px) - Phong cách Frosted Glass */}
       {selectedUser && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[80] overflow-hidden flex justify-end bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div
             className="w-full max-w-[960px] bg-[#0d111f] border-l border-slate-800 h-full flex flex-col shadow-2xl relative overflow-y-auto animate-in slide-in-from-right duration-250 text-slate-200"
             onClick={(e) => e.stopPropagation()}
@@ -479,7 +618,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
             <div className="p-6 border-b border-slate-800 bg-[#0d111f]/90 flex items-center justify-between sticky top-0 z-20 backdrop-blur-2xl">
               <div className="flex items-center gap-3">
                 <span className="font-mono text-xs text-blue-400 bg-blue-950/60 px-2.5 py-1 rounded-lg font-bold border border-blue-500/30">
-                  {selectedUser.id}
+                  {selectedUser.phone}
                 </span>
                 <h2 className="text-lg font-bold text-white">
                   Hồ Sơ & Lịch Sử Đơn Hàng Theo Role
@@ -519,6 +658,22 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
                         >
                           {selectedUser.role === 'CUSTOMER' ? 'Khách thuê' : 'Thợ JobFlash'}
                         </span>
+                        {selectedUser.role === 'WORKER' && (
+                          <span
+                            className={`px-2 py-0.5 rounded-full text-[10px] font-bold inline-flex items-center gap-1.5 border ${
+                              selectedUser.isOnline
+                                ? 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
+                                : 'bg-slate-800/80 text-slate-400 border-slate-700'
+                            }`}
+                          >
+                            <span
+                              className={`w-1.5 h-1.5 rounded-full ${
+                                selectedUser.isOnline ? 'bg-emerald-400 animate-pulse' : 'bg-slate-500'
+                              }`}
+                            />
+                            {selectedUser.isOnline ? 'Đang hoạt động' : 'Tạm nghỉ'}
+                          </span>
+                        )}
                       </div>
                       <p className="text-xs text-slate-400 mt-1 flex items-center gap-2">
                         <Phone className="w-3.5 h-3.5 text-slate-400" />
@@ -544,10 +699,24 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
                     <div className="pt-3 border-t border-slate-800 space-y-2 text-xs">
                       <div className="flex items-center justify-between">
                         <span className="text-slate-400">Xác minh định danh eKYC:</span>
-                        <span className="text-emerald-400 font-bold flex items-center gap-1">
-                          <ShieldCheck className="w-4 h-4 text-emerald-400" />
-                          <span>Đã xác thực CCCD ({selectedUser.workerKyc.idCardNumber})</span>
-                        </span>
+                        {selectedUser.workerKyc.isVerified ? (
+                          <span className="text-emerald-400 font-bold flex items-center gap-1">
+                            <ShieldCheck className="w-4 h-4 text-emerald-400" />
+                            <span>
+                              Đã xác thực CCCD
+                              {selectedUser.workerKyc.idCardNumber
+                                ? ` (${selectedUser.workerKyc.idCardNumber})`
+                                : ''}
+                            </span>
+                          </span>
+                        ) : (
+                          <span className="text-amber-400 font-bold flex items-center gap-1">
+                            Chờ duyệt eKYC
+                            {selectedUser.workerKyc.idCardNumber
+                              ? ` (${selectedUser.workerKyc.idCardNumber})`
+                              : ''}
+                          </span>
+                        )}
                       </div>
 
                       {selectedUser.workerKyc.vehiclePlateNumber && (
@@ -600,8 +769,14 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
                         Ví JobFlash
                       </span>
                     </div>
-                    <span className="px-2 py-0.5 rounded-full bg-emerald-950/60 text-emerald-400 text-[10px] font-bold border border-emerald-500/30">
-                      Đang liên kết
+                    <span
+                      className={`px-2 py-0.5 rounded-full text-[10px] font-bold border ${
+                        selectedUser.status === 'BANNED'
+                          ? 'bg-rose-950/60 text-rose-400 border-rose-500/30'
+                          : 'bg-emerald-950/60 text-emerald-400 border-emerald-500/30'
+                      }`}
+                    >
+                      {selectedUser.status === 'BANNED' ? 'Đã khóa' : 'Đang hoạt động'}
                     </span>
                   </div>
 
@@ -615,13 +790,31 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
                     <div className="p-3 rounded-xl bg-[#0d111f] flex items-center justify-between border border-slate-800">
                       <div>
-                        <span className="text-[11px] text-amber-400 font-semibold">Tiền đang tạm giữ</span>
-                        <p className="text-[10px] text-slate-500">Escrow đơn đang xử lý</p>
+                        <span className="text-[11px] text-amber-400 font-semibold">
+                          {selectedUser.role === 'WORKER' ? 'Thu nhập chờ rút' : 'Số dư chờ đối soát'}
+                        </span>
+                        <p className="text-[10px] text-slate-500">
+                          {selectedUser.role === 'WORKER'
+                            ? 'Thù lao ca làm chưa rút về ví'
+                            : 'Đơn hàng đang xử lý'}
+                        </p>
                       </div>
                       <span className="text-base font-black text-amber-400 font-mono">
-                        {formatCurrency(selectedUser.wallet.heldBalance)}
+                        {formatCurrency(selectedUser.wallet.earningsBalance ?? selectedUser.wallet.heldBalance)}
                       </span>
                     </div>
+
+                    {Number(selectedUser.wallet.debtBalance || 0) > 0 && (
+                      <div className="p-3 rounded-xl bg-rose-950/20 flex items-center justify-between border border-rose-500/30">
+                        <div>
+                          <span className="text-[11px] text-rose-400 font-semibold">Nợ phí dịch vụ (10%)</span>
+                          <p className="text-[10px] text-slate-500">Hoa hồng cần thanh toán</p>
+                        </div>
+                        <span className="text-base font-black text-rose-400 font-mono">
+                          {formatCurrency(Number(selectedUser.wallet.debtBalance || 0))}
+                        </span>
+                      </div>
+                    )}
                   </div>
 
                   <div className="pt-3 border-t border-slate-800 text-[11px] text-slate-400 flex items-center justify-between">
@@ -826,7 +1019,7 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
 
       {/* 3.3. Modal Xác nhận Hủy Đơn Khẩn Cấp - Frosted Glass */}
       {orderToCancel && (
-        <div className="fixed inset-0 z-50 overflow-hidden flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
+        <div className="fixed inset-0 z-[90] overflow-hidden flex items-center justify-center p-4 bg-black/60 backdrop-blur-sm animate-in fade-in duration-200">
           <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
             {/* Modal Header */}
             <div className="flex items-start gap-3">
@@ -946,6 +1139,173 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
               >
                 <AlertOctagon className="w-4 h-4" />
                 <span>Xác nhận Hủy Đơn & Hoàn Tiền</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Khóa Tài Khoản */}
+      {lockModalUser && (
+        <div className="fixed inset-0 z-[90] overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-red-500/15 text-red-400 flex items-center justify-center flex-shrink-0 border border-red-500/35">
+                <Lock className="w-5 h-5 text-red-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-white">Xác nhận Khóa Tài Khoản</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Tài khoản sẽ bị từ chối đăng nhập và buộc đăng xuất khỏi Mobile App ngay lập tức.
+                </p>
+              </div>
+              <button onClick={() => setLockModalUser(null)} className="text-slate-400 hover:text-white p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#0d111f] space-y-2 border border-slate-800 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Tài khoản:</span>
+                <span className="font-bold text-white">
+                  {lockModalUser.fullName}{' '}
+                  <span className="font-mono text-slate-400">({lockModalUser.phone})</span>
+                </span>
+              </div>
+              <div className="flex items-center justify-between border-t border-slate-800/80 pt-2">
+                <span className="text-slate-400">Số dư Ví JobFlash:</span>
+                <span className="font-mono font-bold text-emerald-400">
+                  {formatCurrency(lockModalUser.wallet.availableBalance)}
+                </span>
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <label className="block text-slate-300 font-bold uppercase text-[11px]">
+                Thời hạn khóa tài khoản *
+              </label>
+              <div className="grid grid-cols-2 sm:grid-cols-4 gap-2">
+                {[
+                  { id: '24h', label: '24 giờ' },
+                  { id: '7d', label: '7 ngày' },
+                  { id: '30d', label: '30 ngày' },
+                  { id: 'permanent', label: 'Vĩnh viễn' },
+                ].map((item) => (
+                  <button
+                    key={item.id}
+                    type="button"
+                    onClick={() => setLockDuration(item.id as any)}
+                    className={`py-2 rounded-xl font-bold border transition-all ${
+                      lockDuration === item.id
+                        ? 'bg-rose-600/20 text-rose-400 border-rose-500'
+                        : 'bg-[#0d111f] text-slate-400 border-slate-800 hover:border-slate-700'
+                    }`}
+                  >
+                    {item.label}
+                  </button>
+                ))}
+              </div>
+            </div>
+
+            <div className="space-y-2 text-xs">
+              <label className="block text-slate-300 font-bold uppercase text-[11px]">
+                Lý do khóa tài khoản *
+              </label>
+              <select
+                value={lockReason}
+                onChange={(e) => setLockReason(e.target.value)}
+                className="w-full bg-[#0d111f] border border-slate-800 rounded-xl px-3 py-2 text-slate-200 focus:outline-none focus:border-rose-500"
+              >
+                {(lockModalUser.role === 'CUSTOMER' ? customerLockReasons : workerLockReasons).map((r) => (
+                  <option key={r} value={r} className="bg-[#131827] text-slate-200">
+                    {r}
+                  </option>
+                ))}
+              </select>
+              <textarea
+                rows={2}
+                value={customLockReason}
+                onChange={(e) => setCustomLockReason(e.target.value)}
+                placeholder="Ghi chú chi tiết lý do (tuỳ chọn)..."
+                className="w-full bg-[#0d111f] border border-slate-800 rounded-xl p-2.5 text-xs text-slate-200 focus:outline-none focus:border-rose-500"
+              />
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setLockModalUser(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold"
+              >
+                Hủy
+              </button>
+              <button
+                disabled={isSubmittingLock}
+                onClick={handleConfirmLock}
+                className="px-5 py-2.5 rounded-xl bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Lock className="w-4 h-4" />
+                <span>{isSubmittingLock ? 'Đang xử lý...' : 'Xác nhận Khóa Tài Khoản'}</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* Modal Mở Khóa Tài Khoản */}
+      {unlockModalUser && (
+        <div className="fixed inset-0 z-[90] overflow-hidden flex items-center justify-center p-4 bg-black/70 backdrop-blur-md animate-in fade-in duration-200">
+          <div className="w-full max-w-lg bg-[#131827] backdrop-blur-3xl rounded-3xl p-6 shadow-2xl relative space-y-5 animate-in zoom-in-95 duration-200 border border-slate-800 text-slate-200">
+            <div className="flex items-start gap-3">
+              <div className="w-10 h-10 rounded-xl bg-emerald-500/15 text-emerald-400 flex items-center justify-center flex-shrink-0 border border-emerald-500/35">
+                <Unlock className="w-5 h-5 text-emerald-400" />
+              </div>
+              <div className="min-w-0 flex-1">
+                <h3 className="text-base font-bold text-white">Xác nhận Mở Khóa Tài Khoản</h3>
+                <p className="text-xs text-slate-400 mt-0.5">
+                  Khôi phục quyền truy cập, cho phép đăng nhập và đặt/nhận đơn trên JobFlash.
+                </p>
+              </div>
+              <button onClick={() => setUnlockModalUser(null)} className="text-slate-400 hover:text-white p-1">
+                <X className="w-5 h-5" />
+              </button>
+            </div>
+
+            <div className="p-3.5 rounded-2xl bg-[#0d111f] space-y-2.5 border border-slate-800 text-xs">
+              <div className="flex items-center justify-between">
+                <span className="text-slate-400">Tài khoản:</span>
+                <span className="font-bold text-white">
+                  {unlockModalUser.fullName}{' '}
+                  <span className="font-mono text-slate-400">({unlockModalUser.phone})</span>
+                </span>
+              </div>
+              <div className="pt-2 border-t border-slate-800/80 space-y-1">
+                <span className="text-slate-400 font-semibold text-[11px] block">Lý do đã khóa trước đó:</span>
+                <div className="p-2 rounded-xl bg-slate-900 border border-slate-800 text-rose-300 font-medium text-xs">
+                  {unlockModalUser.lockReason || 'Vi phạm chính sách & quy định dịch vụ JobFlash'}
+                </div>
+              </div>
+              {unlockModalUser.lockedUntil && (
+                <div className="flex items-center justify-between text-[11px] text-slate-400">
+                  <span>Thời hạn khóa ban đầu:</span>
+                  <span className="font-mono text-slate-300">{formatDateTime(unlockModalUser.lockedUntil)}</span>
+                </div>
+              )}
+            </div>
+
+            <div className="flex items-center justify-end gap-3 pt-2">
+              <button
+                onClick={() => setUnlockModalUser(null)}
+                className="px-4 py-2 rounded-xl bg-slate-800 text-slate-300 hover:text-white text-xs font-semibold"
+              >
+                Đóng
+              </button>
+              <button
+                disabled={isSubmittingLock}
+                onClick={handleConfirmUnlock}
+                className="px-5 py-2.5 rounded-xl bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white text-xs font-bold flex items-center gap-1.5"
+              >
+                <Unlock className="w-4 h-4" />
+                <span>{isSubmittingLock ? 'Đang xử lý...' : 'Xác nhận Mở Khóa'}</span>
               </button>
             </div>
           </div>

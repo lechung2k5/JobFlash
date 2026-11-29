@@ -535,28 +535,18 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
     return this.prisma.$transaction(async (tx) => {
       const wallet = await tx.userWallet.findUnique({
         where: { userId },
-        include: { user: { select: { status: true } } },
+        include: { user: { select: { status: true, role: true, activeRole: true } } },
       });
 
       if (!wallet) {
         throw new NotFoundException('Không tìm thấy ví của người dùng.');
       }
 
+      const MIN_WORKER_WALLET_BALANCE = 50000;
+      const isWorkerAccount = wallet.user?.role === 'WORKER' || wallet.user?.activeRole === 'worker';
       const currentEarnings = Number(wallet.earningsBalance || 0);
       const currentDeposit = Number(wallet.depositBalance || 0);
       const currentDebt = Number(wallet.debtBalance || 0);
-
-      // Số tiền tối đa có thể rút từ thù lao sau khi đã trừ nợ phí tiền mặt
-      const maxNetFromEarnings = Math.max(0, currentEarnings - currentDebt);
-      const totalAvailable = currentDeposit + maxNetFromEarnings;
-
-      if (totalAvailable < amount) {
-        throw new BadRequestException(
-          currentDebt > 0
-            ? `Số tiền rút vượt quá số dư khả dụng sau khi khấu trừ ${currentDebt.toLocaleString('vi-VN')} đ phí dịch vụ tiền mặt.`
-            : 'Số tiền rút vượt quá số dư khả dụng.',
-        );
-      }
 
       const isTransferToJobFlashWallet =
         !methodTitle ||
@@ -564,6 +554,36 @@ export class WalletService implements OnModuleInit, OnModuleDestroy {
         methodTitle.toUpperCase().includes('VÍ JOBFLASH') ||
         methodTitle.toUpperCase().includes('MẶC ĐỊNH') ||
         methodTitle.toUpperCase().includes('DEFAULT');
+
+      // Số tiền tối đa có thể rút từ thù lao sau khi đã trừ nợ phí tiền mặt
+      const maxNetFromEarnings = Math.max(0, currentEarnings - currentDebt);
+      // Thợ không được phép rút làm số dư Ví JobFlash xuống dưới 50.000 đ
+      const maxWithdrawableFromDeposit = isWorkerAccount
+        ? Math.max(0, currentDeposit - MIN_WORKER_WALLET_BALANCE)
+        : currentDeposit;
+
+      if (isTransferToJobFlashWallet && maxNetFromEarnings < amount) {
+        throw new BadRequestException(
+          'Không đủ thù lao ca làm việc khả dụng để chuyển về Ví JobFlash.',
+        );
+      }
+
+      const totalAvailable = isTransferToJobFlashWallet
+        ? maxNetFromEarnings
+        : maxWithdrawableFromDeposit + maxNetFromEarnings;
+
+      if (totalAvailable < amount) {
+        if (isWorkerAccount && !isTransferToJobFlashWallet && currentDeposit + maxNetFromEarnings >= amount) {
+          throw new BadRequestException(
+            `Số dư Ví JobFlash phải duy trì tối thiểu ${MIN_WORKER_WALLET_BALANCE.toLocaleString('vi-VN')} đ để nhận đơn. Bạn chỉ có thể rút tối đa ${totalAvailable.toLocaleString('vi-VN')} đ.`,
+          );
+        }
+        throw new BadRequestException(
+          currentDebt > 0
+            ? `Số tiền rút vượt quá số dư khả dụng sau khi khấu trừ ${currentDebt.toLocaleString('vi-VN')} đ phí dịch vụ tiền mặt.`
+            : 'Số tiền rút vượt quá số dư khả dụng.',
+        );
+      }
 
       let newEarnings = currentEarnings;
       let newDeposit = currentDeposit;

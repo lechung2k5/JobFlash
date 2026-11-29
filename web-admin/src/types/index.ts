@@ -4,6 +4,7 @@ export type UserStatus = 'ACTIVE' | 'BANNED' | 'BUSY' | 'PENDING_KYC';
 export interface UserWallet {
   availableBalance: number;
   heldBalance: number;
+  earningsBalance?: number;
   debtBalance?: number;
 }
 
@@ -43,12 +44,17 @@ export interface User {
   isOnline?: boolean;
   bankAccount?: BankAccount;
   workerKyc?: WorkerKyc;
+  lockReason?: string;
+  lockedUntil?: string | null;
+  activeOrdersCount?: number;
+  orders?: any[];
   createdAt: string;
 }
 
 export type OrderStatus =
   | 'FINDING_WORKERS' // Đang quét tìm thợ (có thể hủy)
   | 'ON_THE_WAY'      // Thợ đang di chuyển (có thể hủy)
+  | 'ARRIVED'         // Thợ đã đến nơi (chờ bắt đầu làm)
   | 'IN_PROGRESS'     // Đang thực hiện (có thể hủy)
   | 'COMPLETED'       // Đã hoàn thành nghiệm thu
   | 'CANCELLED';      // Đã hủy
@@ -69,6 +75,7 @@ export interface AssignedWorker {
 
 export interface Order {
   id: string; // VD: #JF-20261127-01
+  rawId?: string;
   title: string;
   category: string; // Dọn dẹp, Bốc vác, Sửa chữa, Phục vụ sự kiện, Chăm sóc, Chuyên môn & Việc khác
   customerId: string;
@@ -89,6 +96,10 @@ export interface Order {
   dateStr: string; // YYYY-MM-DD for calendar match
   totalWage: number;
   wagePerWorker: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  voucherCode?: string;
+  customerPaid?: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
   cancelReason?: string;
@@ -97,6 +108,10 @@ export interface Order {
   workerCompensation?: number;
   rating?: number;
   ratingComment?: string;
+  acceptedAt?: string;
+  startedAt?: string;
+  completedAt?: string;
+  cancelledAt?: string;
   createdAt: string;
 }
 
@@ -111,6 +126,7 @@ export interface Voucher {
   minOrderAmount: number;
   maxDiscount?: number;
   maxUses: number;
+  maxUsesPerUser?: number; // Số lần sử dụng tối đa trên 1 tài khoản
   usedCount: number;
   startDate: string;
   expiresAt: string;

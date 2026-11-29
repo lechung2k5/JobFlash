@@ -1,6 +1,6 @@
 import React, { useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
-import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { View, Text, TouchableOpacity, StyleSheet, Platform } from 'react-native';
+import { useSafeAreaInsets, initialWindowMetrics } from 'react-native-safe-area-context';
 import { useRouter, usePathname } from 'expo-router';
 import { Compass, FileText, Radar, User, Wallet } from 'lucide-react-native';
 import { useAuthStore } from '../store/useAuthStore';
@@ -42,6 +42,11 @@ export default function GlassBottomBar() {
     }, [currentUserId, userRole, activeJob?.id, activeWorkerAssignment?.jobId, pathname]);
 
     const isRequester = userRole === 'requester';
+    // Lấy safe area thật của thiết bị để phần paddingBottom tự thích ứng với Android 3 nút / iOS Home Indicator / Full-screen
+    const deviceBottomInset =
+        Platform.OS === 'web'
+            ? 0
+            : Math.max(insets.bottom, initialWindowMetrics?.insets.bottom ?? 0);
     const hasActiveOrder = Boolean(isRequester && activeJob && activeJob.status === 'in_progress');
     const hasActiveWorkerJob = Boolean(!isRequester && activeWorkerAssignment);
 
@@ -123,13 +128,10 @@ export default function GlassBottomBar() {
             style={[
                 styles.container,
                 {
-                    backgroundColor: isDark
-                        ? 'rgba(15, 23, 42, 0.92)'
-                        : 'rgba(255, 255, 255, 0.92)',
-                    borderTopColor: isDark
-                        ? 'rgba(255, 255, 255, 0.12)'
-                        : colors.border,
-                    paddingBottom: insets.bottom > 0 ? insets.bottom : 10,
+                    backgroundColor: isDark ? '#0f172a' : '#ffffff',
+                    borderTopColor: isDark ? '#1e293b' : '#e2e8f0',
+                    paddingBottom: deviceBottomInset > 0 ? deviceBottomInset : 8,
+                    ...(Platform.OS === 'web' ? ({ position: 'fixed' } as any) : {}),
                 },
                 shadows.floating,
             ]}
@@ -137,8 +139,8 @@ export default function GlassBottomBar() {
             {tabs.map((tab) => {
                 const IconComponent = tab.icon;
                 const isActive = tab.active;
-                const activeColor = userRole === 'worker' ? colors.secondary : colors.primary;
-                const inactiveColor = colors.textSecondary;
+                const activeColor = isDark ? '#38bdf8' : '#2563eb';
+                const inactiveColor = isDark ? '#94a3b8' : '#64748b';
 
                 return (
                     <TouchableOpacity
@@ -149,14 +151,7 @@ export default function GlassBottomBar() {
                                 router.replace(tab.route as any);
                             }
                         }}
-                        style={[
-                            styles.tabButton,
-                            isActive && {
-                                backgroundColor: isDark
-                                    ? 'rgba(255, 255, 255, 0.08)'
-                                    : (userRole === 'worker' ? colors.secondaryContainer + '20' : colors.primaryContainer + '20'),
-                            },
-                        ]}
+                        style={styles.tabButton}
                     >
                         {/* Biểu tượng Icon + Badge thông báo nếu có đơn đang chạy */}
                         <View style={{ position: 'relative' }}>
@@ -216,11 +211,13 @@ const styles = StyleSheet.create({
         left: 0,
         right: 0,
         borderTopWidth: 1,
+        borderTopLeftRadius: 14,
+        borderTopRightRadius: 14,
         flexDirection: 'row',
         justifyContent: 'space-around',
         alignItems: 'center',
         paddingTop: 8,
-        paddingHorizontal: 8,
+        paddingHorizontal: 6,
         zIndex: 99999,
         elevation: 25,
     },
@@ -228,15 +225,13 @@ const styles = StyleSheet.create({
         flex: 1,
         alignItems: 'center',
         justifyContent: 'center',
-        paddingVertical: 6,
-        paddingHorizontal: 4,
-        borderRadius: 14,
-        marginHorizontal: 3,
+        paddingVertical: 4,
+        paddingHorizontal: 2,
     },
     tabLabel: {
-        fontSize: 11,
+        fontSize: 10.5,
         marginTop: 3,
-        letterSpacing: 0.2,
+        letterSpacing: 0.1,
         textAlign: 'center',
     },
 });

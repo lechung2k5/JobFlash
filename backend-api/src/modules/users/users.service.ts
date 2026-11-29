@@ -1,12 +1,16 @@
-import { Injectable, NotFoundException, BadRequestException } from '@nestjs/common';
+import { Injectable, NotFoundException, BadRequestException, Optional, Inject } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { JobStatus, UserRole, UserStatus } from '@prisma/client';
 import { UpdateWorkerProfileDto } from './dto/update-worker-profile.dto.js';
 import { UpdateUserProfileDto } from './dto/update-user-profile.dto.js';
+import { RealtimeGateway } from '../realtime/realtime.gateway.js';
 
 @Injectable()
 export class UsersService {
-  constructor(private readonly prisma: PrismaService) {}
+  constructor(
+    private readonly prisma: PrismaService,
+    @Optional() @Inject(RealtimeGateway) private readonly realtimeGateway?: RealtimeGateway,
+  ) {}
 
   async getProfile(userId: string) {
     const user = await this.prisma.user.findUnique({
@@ -89,6 +93,10 @@ export class UsersService {
       });
 
       return updatedProfile;
+    }).then((res) => {
+      this.realtimeGateway?.notifyAdmin('kyc:updated', { userId });
+      this.realtimeGateway?.notifyAdmin('users:updated', { userId });
+      return res;
     });
   }
 
@@ -120,7 +128,7 @@ export class UsersService {
       });
     }
 
-    return this.prisma.user.update({
+    const updated = await this.prisma.user.update({
       where: { id: userId },
       data: {
         activeRole: validRole,
@@ -128,10 +136,12 @@ export class UsersService {
       },
       include: { workerProfile: true, wallet: true },
     });
+    this.realtimeGateway?.notifyAdmin('users:updated', { userId, activeRole: validRole });
+    return updated;
   }
 
   async setWorkerOnline(userId: string, isOnline: boolean, latitude?: number, longitude?: number) {
-    return this.prisma.workerProfile.upsert({
+    const profile = await this.prisma.workerProfile.upsert({
       where: { userId },
       create: {
         userId,
@@ -144,6 +154,8 @@ export class UsersService {
         ...(latitude !== undefined && longitude !== undefined ? { latitude, longitude } : {}),
       },
     });
+    this.realtimeGateway?.notifyAdmin('workers:status_updated', { workerId: userId, isOnline });
+    return profile;
   }
 
   async savePushToken(userId: string, pushToken: string) {
@@ -181,6 +193,8 @@ export class UsersService {
         category: body.category || 'GENERAL',
       },
     });
+
+    this.realtimeGateway?.notifyAdmin('tickets:updated', { ticketId: ticket.id, userId });
 
     return {
       success: true,

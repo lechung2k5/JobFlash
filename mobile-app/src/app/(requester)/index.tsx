@@ -36,6 +36,7 @@ import {
     User,
 } from 'lucide-react-native';
 import GlassBottomBar from '../../components/GlassBottomBar';
+import LiquidGlassBackdrop from '../../components/LiquidGlassBackdrop';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -119,7 +120,7 @@ export default function RequesterHomeScreen() {
     const [showAllPromos, setShowAllPromos] = useState(false);
 
     // State Ví JobFlash trên Header (Theo ui_the_vi_jobflash_tren_trang_chu.md)
-    const [walletBalance, setWalletBalance] = useState<number>(250000);
+    const [walletBalance, setWalletBalance] = useState<number>(0);
     const [isBalanceHidden, setIsBalanceHidden] = useState<boolean>(true); // Mặc định ẩn số dư (đóng mắt)
 
     const handleToggleBalanceVisibility = async () => {
@@ -353,6 +354,7 @@ export default function RequesterHomeScreen() {
 
     return (
         <View style={{ flex: 1, backgroundColor: colors.background }}>
+            <LiquidGlassBackdrop />
             <StatusBar style="light" />
 
             {/* 1. HEADER BACKGROUND: TỰ DÀI RA KHI KÉO XUỐNG, LƯỚT LÊN THÌ TRÔI THEO VÀ MỜ NHẸ Ở BOTTOM */}

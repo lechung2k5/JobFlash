@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useRef } from 'react';
-import { View, Text, TouchableOpacity, Animated, Linking, Alert, Platform, Vibration } from 'react-native';
+import { View, Text, TouchableOpacity, Animated, Linking, Alert, Platform, Vibration, Image } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -16,6 +16,7 @@ import {
     Wifi
 } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
+import { JobFlashAPI } from '../../services/apiClient';
 import { SocketClient } from '../../services/socketClient';
 import { WebRTCVoiceSession } from '../../services/webrtcService';
 
@@ -28,6 +29,7 @@ export default function InAppCallScreen() {
         name?: string;
         role?: string;
         phone?: string;
+        avatar?: string;
     }>();
     const currentUser = useAuthStore((state) => state.user);
     const userRole = useAuthStore((state) => state.userRole);
@@ -36,8 +38,33 @@ export default function InAppCallScreen() {
     const partnerId = params.partnerId || '';
     const jobId = params.jobId || '';
     const partnerName = params.name || 'Đối tác JobFlash';
-    const partnerRole = params.role || 'Đối Tác Thợ';
+    const rawRole = (params.role || '').toLowerCase();
+    const partnerRole =
+        rawRole.includes('thuê') || rawRole.includes('requester') || rawRole.includes('customer') || rawRole.includes('client')
+            ? 'Khách thuê'
+            : rawRole.includes('thợ') || rawRole.includes('worker')
+                ? 'Thợ JobFlash'
+                : userRole === 'worker'
+                    ? 'Khách thuê'
+                    : 'Thợ JobFlash';
     const partnerPhone = params.phone || '';
+    const [partnerAvatar, setPartnerAvatar] = useState(params.avatar || '');
+    const [avatarError, setAvatarError] = useState(false);
+
+    useEffect(() => {
+        if (partnerAvatar || !jobId || jobId.startsWith('#JF-')) return;
+        JobFlashAPI.jobs
+            .getJobById(jobId)
+            .then((job) => {
+                if (!job) return;
+                const isCallerWorker = userRole === 'worker';
+                const fetchedAvatar = isCallerWorker
+                    ? job.requester?.avatarUrl
+                    : job.assignments?.[0]?.worker?.avatarUrl;
+                if (fetchedAvatar) setPartnerAvatar(fetchedAvatar);
+            })
+            .catch(() => {});
+    }, [jobId, partnerAvatar, userRole]);
 
     const partnerInitials =
         partnerName
@@ -67,8 +94,9 @@ export default function InAppCallScreen() {
             jobId: jobId || undefined,
             fromUserId: currentUser.id,
             fromName: currentUser.fullName || 'Người dùng JobFlash',
-            fromRole: userRole === 'worker' ? 'Đối Tác Thợ' : 'Người Thuê Việc',
+            fromRole: userRole === 'worker' ? 'Thợ JobFlash' : 'Khách thuê',
             fromPhone: currentUser.phone || '',
+            fromAvatar: currentUser.avatarUrl || '',
             signal,
         });
     };
@@ -168,6 +196,19 @@ export default function InAppCallScreen() {
             webrtcRef.current = null;
         };
     }, [currentUser?.id, partnerId, jobId, isIncoming]);
+
+    // Tự động hủy cuộc gọi nếu sau 60 giây (1 phút) không có người bắt máy
+    useEffect(() => {
+        if (callStatus !== 'calling' && callStatus !== 'incoming') return;
+        const timeoutId = setTimeout(() => {
+            if (!isIncoming) {
+                sendCallSignal({ type: 'hangup' });
+                Alert.alert('Không có phản hồi', `${partnerName} không bắt máy.`);
+            }
+            closeCallScreen();
+        }, 60000);
+        return () => clearTimeout(timeoutId);
+    }, [callStatus, isIncoming]);
 
     // Tiếng chuông / rung khi đổ chuông (incoming & calling)
     useEffect(() => {
@@ -369,10 +410,19 @@ export default function InAppCallScreen() {
                         end={{ x: 1, y: 1 }}
                         style={{ width: 110, height: 110, borderRadius: 55, padding: 3, justifyContent: 'center', alignItems: 'center' }}
                     >
-                        <View style={{ width: '100%', height: '100%', borderRadius: 55, backgroundColor: '#1e293b', justifyContent: 'center', alignItems: 'center' }}>
-                            <Text style={{ fontSize: 34, fontWeight: '800', color: '#ffffff' }}>
-                                {partnerInitials}
-                            </Text>
+                        <View style={{ width: '100%', height: '100%', borderRadius: 55, backgroundColor: '#1e293b', justifyContent: 'center', alignItems: 'center', overflow: 'hidden' }}>
+                            {partnerAvatar && !avatarError ? (
+                                <Image
+                                    source={{ uri: partnerAvatar }}
+                                    style={{ width: '100%', height: '100%' }}
+                                    resizeMode="cover"
+                                    onError={() => setAvatarError(true)}
+                                />
+                            ) : (
+                                <Text style={{ fontSize: 34, fontWeight: '800', color: '#ffffff' }}>
+                                    {partnerInitials}
+                                </Text>
+                            )}
                         </View>
                     </LinearGradient>
                 </View>

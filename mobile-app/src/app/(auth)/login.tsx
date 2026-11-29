@@ -9,18 +9,31 @@ import {
     Alert,
     KeyboardAvoidingView,
     Platform,
+    Modal,
+    Linking,
 } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
-import { useRouter } from 'expo-router';
-import { ArrowLeft, Globe, Moon, Sun } from 'lucide-react-native';
+import { useRouter, useLocalSearchParams } from 'expo-router';
+import { ArrowLeft, Globe, Moon, Sun, Lock } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
 import { JobFlashAPI, API_BASE_URL } from '../../services/apiClient';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
+import LiquidGlassBackdrop from '../../components/LiquidGlassBackdrop';
 
 export default function LoginScreen() {
     const router = useRouter();
+    const params = useLocalSearchParams<{
+        locked?: string;
+        phone?: string;
+        role?: string;
+        reason?: string;
+        lockedUntil?: string;
+        isPermanent?: string;
+        walletBalance?: string;
+    }>();
+
     const userRole = useAuthStore((state) => state.userRole);
     const setRole = useAuthStore((state) => state.setRole);
     const setAuth = useAuthStore((state) => state.setAuth);
@@ -34,12 +47,51 @@ export default function LoginScreen() {
     const [otpValues, setOtpValues] = useState<string[]>(['', '', '', '', '', '']);
     const [loading, setLoading] = useState(false);
 
-    // Chuyển về màn hình chọn vai trò nếu chưa chọn vai trò
+    // Popup thông báo khóa tài khoản theo đặc tả
+    const [showLockedModal, setShowLockedModal] = useState(false);
+    const [lockedInfo, setLockedInfo] = useState<{
+        phone: string;
+        role: string;
+        reason: string;
+        lockedUntil: string | null;
+        isPermanent: boolean;
+        walletBalance: number;
+    }>({
+        phone: '',
+        role: 'CUSTOMER',
+        reason: '',
+        lockedUntil: null,
+        isPermanent: true,
+        walletBalance: 0,
+    });
+
     useEffect(() => {
-        if (!userRole) {
+        if (params.locked === '1') {
+            const lockedRole = params.role === 'WORKER' || params.role === 'worker' ? 'worker' : 'requester';
+            if (!userRole && params.role) {
+                setRole(lockedRole);
+            }
+            if (params.phone && !phone) {
+                setPhone(params.phone);
+            }
+            setLockedInfo({
+                phone: params.phone || phone,
+                role: params.role || (userRole === 'worker' ? 'WORKER' : 'CUSTOMER'),
+                reason: params.reason || 'Tài khoản của bạn đã bị khóa bởi Quản trị viên.',
+                lockedUntil: params.lockedUntil || null,
+                isPermanent: params.isPermanent === '1' || !params.lockedUntil,
+                walletBalance: Number(params.walletBalance || 0),
+            });
+            setShowLockedModal(true);
+        }
+    }, [params.locked]);
+
+    // Chuyển về màn hình chọn vai trò nếu chưa chọn vai trò (trừ trường hợp vừa bị đá ra kèm popup khóa tài khoản)
+    useEffect(() => {
+        if (!userRole && params.locked !== '1') {
             router.replace('/(auth)/role-select');
         }
-    }, [userRole]);
+    }, [userRole, params.locked]);
 
     // Refs để tự động nhảy con trỏ giữa 6 ô nhập mã
     const inputRefs = useRef<any[]>([]);
@@ -63,8 +115,8 @@ export default function LoginScreen() {
             Alert.alert(
                 language === 'vi' ? 'Đã gửi mã xác nhận' : 'OTP Sent',
                 language === 'vi'
-                    ? `Mã OTP 6 số đã được in ra trực tiếp tại Terminal Backend để bạn kiểm tra!`
-                    : `6-digit OTP has been printed directly to Backend Terminal for testing!`
+                    ? `Mã xác thực OTP đã được gửi về Cổng quản lý OTP Admin tại http://localhost:5173/otp.\n(Mã thử nghiệm nhanh: 123456)`
+                    : `OTP code has been sent to the Admin OTP Console at http://localhost:5173/otp.`
             );
         } catch (e: any) {
             console.warn('Lỗi kết nối Backend:', e);
@@ -113,7 +165,7 @@ export default function LoginScreen() {
         const cleanPhone = phone.trim().replace(/\s+/g, '');
         setLoading(true);
         try {
-            const res = await JobFlashAPI.auth.verifyOtp(cleanPhone, fullOtp, userRole || 'requester');
+            const res = await JobFlashAPI.auth.verifyOtp(cleanPhone, fullOtp, userRole || undefined);
             setAuth(res.accessToken, res.user);
 
             // Nhận diện tài khoản & Ràng buộc CCCD đối với bên Thợ
@@ -122,7 +174,9 @@ export default function LoginScreen() {
                 res.user.fullName !== 'Người dùng mới' &&
                 res.user?.address;
 
-            const targetRole = userRole || (res.user?.activeRole === 'worker' || res.user?.role === 'WORKER' ? 'worker' : 'requester');
+            const backendRole =
+                res.user?.activeRole === 'worker' || res.user?.role === 'WORKER' ? 'worker' : 'requester';
+            const targetRole = userRole || backendRole;
             setRole(targetRole);
 
             if (!isBasicProfileComplete) {
@@ -132,6 +186,21 @@ export default function LoginScreen() {
 
             router.replace(targetRole === 'worker' ? '/(worker)' : '/(requester)');
         } catch (e: any) {
+            // Kiểm tra trước tiên nếu tài khoản bị khóa (Mã lỗi ACCOUNT_LOCKED)
+            const lockPayload = e.data || (e.code === 'ACCOUNT_LOCKED' ? e : null);
+            if (e.code === 'ACCOUNT_LOCKED' || e.status === 403 || lockPayload?.code === 'ACCOUNT_LOCKED') {
+                setLockedInfo({
+                    phone: lockPayload?.phone || cleanPhone,
+                    role: lockPayload?.role || (userRole === 'worker' ? 'WORKER' : 'CUSTOMER'),
+                    reason: lockPayload?.reason || 'Vi phạm điều khoản và quy định dịch vụ JobFlash',
+                    lockedUntil: lockPayload?.lockedUntil || null,
+                    isPermanent: Boolean(lockPayload?.isPermanent || !lockPayload?.lockedUntil),
+                    walletBalance: Number(lockPayload?.walletBalance || 0),
+                });
+                setShowLockedModal(true);
+                return;
+            }
+
             // Kiểm tra nếu là mã dev 123456
             if (fullOtp === '123456') {
                 const devUser = {
@@ -154,6 +223,7 @@ export default function LoginScreen() {
 
     return (
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+            <LiquidGlassBackdrop />
             <KeyboardAvoidingView
                 behavior={Platform.OS === 'ios' ? 'padding' : undefined}
                 keyboardVerticalOffset={Platform.OS === 'ios' ? 12 : 0}
@@ -361,6 +431,169 @@ export default function LoginScreen() {
                 <View style={{ paddingBottom: 16 }} />
             </ScrollView>
         </KeyboardAvoidingView>
+
+        {/* Popup Cảnh Báo Khóa Tài Khoản Khi Đăng Nhập (Theo Mục 2.2 Đặc Tả UI/UX) */}
+        <Modal
+            visible={showLockedModal}
+            transparent
+            animationType="fade"
+            onRequestClose={() => {
+                setShowLockedModal(false);
+                setOtpSent(false);
+                setOtpValues(['', '', '', '', '', '']);
+                router.replace('/(auth)/role-select');
+            }}
+        >
+            <View style={{
+                flex: 1,
+                backgroundColor: 'rgba(0, 0, 0, 0.65)',
+                justifyContent: 'center',
+                alignItems: 'center',
+                padding: 20,
+            }}>
+                <View style={{
+                    width: '100%',
+                    maxWidth: 400,
+                    backgroundColor: '#FFFFFF',
+                    borderRadius: 20,
+                    padding: 24,
+                    borderWidth: 1,
+                    borderColor: '#E2E8F0',
+                    alignItems: 'center',
+                    shadowColor: '#000',
+                    shadowOffset: { width: 0, height: 10 },
+                    shadowOpacity: 0.25,
+                    shadowRadius: 25,
+                    elevation: 10,
+                }}>
+                    {/* Biểu tượng ổ khóa đỏ trong vòng tròn nền đỏ nhạt */}
+                    <View style={{
+                        width: 64,
+                        height: 64,
+                        borderRadius: 32,
+                        backgroundColor: '#FEE2E2',
+                        alignItems: 'center',
+                        justifyContent: 'center',
+                        marginBottom: 16,
+                    }}>
+                        <Lock size={32} color="#EF4444" />
+                    </View>
+
+                    {/* Tiêu đề chính & Cảnh báo */}
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginBottom: 4 }}>
+                        Đăng nhập không thành công
+                    </Text>
+                    <Text style={{ fontSize: 13, fontWeight: '700', color: '#EF4444', textAlign: 'center', marginBottom: 16 }}>
+                        Tài khoản của bạn hiện đang bị khóa
+                    </Text>
+
+                    {/* Khối thông tin chi tiết */}
+                    <View style={{
+                        width: '100%',
+                        backgroundColor: '#F8FAFC',
+                        borderRadius: 14,
+                        borderWidth: 1,
+                        borderColor: '#E2E8F0',
+                        padding: 14,
+                        marginBottom: 14,
+                    }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Tài khoản:</Text>
+                            <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
+                                {lockedInfo.phone} <Text style={{ color: '#64748B', fontWeight: '500' }}>({lockedInfo.role === 'WORKER' ? 'Thợ' : 'Người thuê'})</Text>
+                            </Text>
+                        </View>
+
+                        <View style={{ marginBottom: 8 }}>
+                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500', marginBottom: 2 }}>Lý do khóa:</Text>
+                            <Text style={{ fontSize: 12, color: '#DC2626', fontWeight: '600', lineHeight: 17 }}>
+                                {lockedInfo.reason || 'Vi phạm điều khoản và quy định dịch vụ JobFlash'}
+                            </Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
+                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Thời hạn áp dụng:</Text>
+                            <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700' }}>
+                                {lockedInfo.lockedUntil
+                                    ? `Tạm khóa đến ${new Date(lockedInfo.lockedUntil).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}`
+                                    : 'Khóa vĩnh viễn'}
+                            </Text>
+                        </View>
+
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 8 }}>
+                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Số dư Ví JobFlash:</Text>
+                            <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800' }}>
+                                {Number(lockedInfo.walletBalance || 0).toLocaleString('vi-VN')} đ
+                            </Text>
+                        </View>
+                        <Text style={{ fontSize: 10, color: '#94A3B8', fontStyle: 'italic', marginTop: 2, textAlign: 'right' }}>
+                            (Được bảo lưu an toàn trên hệ thống)
+                        </Text>
+                    </View>
+
+                    {/* Văn bản hướng dẫn */}
+                    <Text style={{
+                        fontSize: 11,
+                        color: '#64748B',
+                        textAlign: 'center',
+                        lineHeight: 16,
+                        marginBottom: 20,
+                    }}>
+                        Tài khoản của bạn tạm thời không thể sử dụng tính năng đặt dịch vụ hoặc nhận việc trên JobFlash. Vui lòng liên hệ bộ phận hỗ trợ nếu bạn cần khiếu nại hoặc đối soát rút số dư Ví còn lại.
+                    </Text>
+
+                    {/* Cụm 2 nút hành động (CTA) */}
+                    <View style={{ width: '100%', gap: 10 }}>
+                        {/* Nút chính: Liên hệ hỗ trợ */}
+                        <TouchableOpacity
+                            activeOpacity={0.88}
+                            onPress={() => {
+                                Linking.openURL('tel:19006868').catch(() => {
+                                    Alert.alert('Tổng đài hỗ trợ JobFlash', 'Vui lòng liên hệ hotline: 1900 6868 hoặc email support@jobflash.vn');
+                                });
+                            }}
+                            style={{
+                                width: '100%',
+                                backgroundColor: '#2563EB',
+                                borderRadius: 12,
+                                paddingVertical: 14,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Text style={{ color: '#FFFFFF', fontSize: 14, fontWeight: '700' }}>
+                                Liên hệ hỗ trợ
+                            </Text>
+                        </TouchableOpacity>
+
+                        {/* Nút phụ: Đã hiểu -> Quay về màn hình chọn vai trò (Thợ / Người thuê) */}
+                        <TouchableOpacity
+                            activeOpacity={0.88}
+                            onPress={() => {
+                                setShowLockedModal(false);
+                                setOtpSent(false);
+                                setOtpValues(['', '', '', '', '', '']);
+                                router.replace('/(auth)/role-select');
+                            }}
+                            style={{
+                                width: '100%',
+                                backgroundColor: '#FFFFFF',
+                                borderWidth: 1,
+                                borderColor: '#CBD5E1',
+                                borderRadius: 12,
+                                paddingVertical: 12,
+                                alignItems: 'center',
+                                justifyContent: 'center',
+                            }}
+                        >
+                            <Text style={{ color: '#475569', fontSize: 14, fontWeight: '600' }}>
+                                Đã hiểu
+                            </Text>
+                        </TouchableOpacity>
+                    </View>
+                </View>
+            </View>
+        </Modal>
     </SafeAreaView>
 );
 }

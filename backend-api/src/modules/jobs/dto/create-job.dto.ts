@@ -48,4 +48,24 @@ export class CreateJobDto {
   @IsString()
   @IsOptional()
   paymentMethod?: string;
+
+  @ApiProperty({ example: 260000, description: 'Giá gốc dịch vụ trước khi áp dụng voucher', required: false })
+  @IsNumber()
+  @IsOptional()
+  originalPrice?: number;
+
+  @ApiProperty({ example: 30000, description: 'Số tiền giảm giá do JobFlash tài trợ', required: false })
+  @IsNumber()
+  @IsOptional()
+  discountAmount?: number;
+
+  @ApiProperty({ example: 'FLASH30K', description: 'Mã khuyến mãi khách áp dụng', required: false })
+  @IsString()
+  @IsOptional()
+  voucherCode?: string;
+
+  @ApiProperty({ example: 230000, description: 'Số tiền thực tế khách hàng thanh toán', required: false })
+  @IsNumber()
+  @IsOptional()
+  customerPaid?: number;
 }

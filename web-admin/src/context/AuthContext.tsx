@@ -1,4 +1,5 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useState } from 'react';
+import { ADMIN_API } from '../utils/api';
 
 export interface AdminUser {
   id: string;
@@ -33,43 +34,31 @@ export const AuthProvider: React.FC<{ children: React.ReactNode }> = ({ children
   const isAuthenticated = !!user;
 
   const login = async (username: string, password: string): Promise<{ success: boolean; message?: string }> => {
-    // 1. Thử gọi backend API trước nếu có kết nối
+    // 1. Gọi Backend API xác thực Admin
     try {
-      const res = await fetch('http://localhost:3001/api/admin/login', {
+      const res = await fetch(`${ADMIN_API}/login`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ username, password }),
       });
       if (res.ok) {
         const data = await res.json();
-        localStorage.setItem('jobflash_admin_token', data.token || 'jwt_admin_token');
+        localStorage.setItem('jobflash_admin_token', data.token);
         localStorage.setItem('jobflash_admin_user', JSON.stringify(data.user));
         setUser(data.user);
         return { success: true };
       }
-    } catch {
-      // Backend offline hoặc port khác -> Fallback client validation
-    }
-
-    // 2. Client validation chuẩn yêu cầu: tk: admin / mk: admin123
-    if (username.trim() === 'admin' && password === 'admin123') {
-      const adminData: AdminUser = {
-        id: 'ADM-001',
-        username: 'admin',
-        fullName: 'Quản Trị Viên JobFlash',
-        role: 'ROLE_ADMIN',
-        avatarUrl: '',
+      const errData = await res.json().catch(() => null);
+      return {
+        success: false,
+        message: errData?.message || 'Tài khoản hoặc mật khẩu Quản trị viên không chính xác!',
       };
-      localStorage.setItem('jobflash_admin_token', 'jobflash_admin_jwt_role_admin_2026_secured_token');
-      localStorage.setItem('jobflash_admin_user', JSON.stringify(adminData));
-      setUser(adminData);
-      return { success: true };
+    } catch {
+      return {
+        success: false,
+        message: 'Không thể kết nối tới máy chủ xác thực Admin.',
+      };
     }
-
-    return {
-      success: false,
-      message: 'Tài khoản hoặc mật khẩu không chính xác! Vui lòng dùng tk: admin / mk: admin123',
-    };
   };
 
   const logout = () => {

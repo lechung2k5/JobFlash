@@ -4,8 +4,9 @@ import { SafeAreaView } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { Users, Wrench, ChevronRight, ShieldCheck, Globe, Moon, Sun } from 'lucide-react-native';
 import { useAuthStore } from '../../store/useAuthStore';
-import { useAppTheme } from '../../constants/theme';
+import { useAppTheme, getLiquidGlassStyle } from '../../constants/theme';
 import { useI18n } from '../../i18n';
+import LiquidGlassBackdrop from '../../components/LiquidGlassBackdrop';
 
 export default function RoleSelectScreen() {
     const router = useRouter();
@@ -21,6 +22,7 @@ export default function RoleSelectScreen() {
 
     return (
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+            <LiquidGlassBackdrop />
             <ScrollView
                 contentContainerStyle={{
                     flexGrow: 1,
@@ -97,12 +99,10 @@ export default function RoleSelectScreen() {
                         onPress={() => handleSelectRole('requester')}
                         style={[
                             {
-                                borderRadius: 24,
+                                borderRadius: 28,
                                 padding: 22,
-                                backgroundColor: colors.surface,
-                                borderWidth: 2,
-                                borderColor: colors.border,
                             },
+                            getLiquidGlassStyle(isDark),
                             shadows.card,
                         ]}
                     >
@@ -138,12 +138,10 @@ export default function RoleSelectScreen() {
                         onPress={() => handleSelectRole('worker')}
                         style={[
                             {
-                                borderRadius: 24,
+                                borderRadius: 28,
                                 padding: 22,
-                                backgroundColor: colors.surface,
-                                borderWidth: 2,
-                                borderColor: colors.border,
                             },
+                            getLiquidGlassStyle(isDark),
                             shadows.card,
                         ]}
                     >

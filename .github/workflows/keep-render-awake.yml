@@ -1,0 +1,24 @@
+name: Keep Render & Supabase Awake
+
+on:
+  schedule:
+    # Ping mỗi 12 phút để Render Free không ngủ (sleep sau 15 phút) và giữ Supabase luôn hoạt động
+    - cron: '*/12 * * * *'
+  workflow_dispatch:
+
+jobs:
+  ping-health:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Ping Render Health Endpoint
+        env:
+          HEALTH_URL: ${{ vars.RENDER_HEALTH_URL || secrets.RENDER_HEALTH_URL }}
+        run: |
+          if [ -z "$HEALTH_URL" ]; then
+            echo "Chưa cấu hình biến RENDER_HEALTH_URL trong GitHub Repo Settings -> Variables (VD: https://jobflash-api.onrender.com/api/v1/health)."
+            exit 0
+          fi
+          echo "Pinging $HEALTH_URL ..."
+          curl -fsS --retry 2 --retry-delay 5 --max-time 60 "$HEALTH_URL"
+          echo ""
+          echo "Render & Supabase are awake!"

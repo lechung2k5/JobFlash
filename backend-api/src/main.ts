@@ -19,9 +19,14 @@ async function bootstrap() {
   // Phục vụ trang Web Admin Dashboard tại /admin
   app.use('/admin', express.static(join(process.cwd(), 'public', 'admin.html')));
 
-  // Cho phép CORS cho Expo / React Native & Expo Web
+  // Cho phép CORS linh hoạt: ưu tiên CORS_ORIGINS từ .env ở Production, mặc định mở ở Dev
+  const corsOriginsRaw = process.env.CORS_ORIGINS?.trim();
+  const allowedOrigins = corsOriginsRaw
+    ? corsOriginsRaw.split(',').map((s) => s.trim()).filter(Boolean)
+    : true;
+
   app.enableCors({
-    origin: true,
+    origin: allowedOrigins,
     methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
     credentials: true,
   });
@@ -38,18 +43,20 @@ async function bootstrap() {
     }),
   );
 
-  // Tài liệu OpenAPI Swagger
-  const config = new DocumentBuilder()
-    .setTitle('JobFlash Core API')
-    .setDescription('Hệ thống máy chủ thời gian thực JobFlash - Kết nối việc tức thì')
-    .setVersion('1.0')
-    .addBearerAuth()
-    .build();
+  // Chỉ bật Swagger Docs ngoài Production (hoặc khi bật ENABLE_SWAGGER=true)
+  if (process.env.NODE_ENV !== 'production' || process.env.ENABLE_SWAGGER === 'true') {
+    const config = new DocumentBuilder()
+      .setTitle('JobFlash Core API')
+      .setDescription('Hệ thống máy chủ thời gian thực JobFlash - Kết nối việc tức thì')
+      .setVersion('1.0')
+      .addBearerAuth()
+      .build();
 
-  const document = SwaggerModule.createDocument(app, config);
-  SwaggerModule.setup('api-docs', app, document);
+    const document = SwaggerModule.createDocument(app, config);
+    SwaggerModule.setup('api-docs', app, document);
+  }
 
-  const port = process.env.BACKEND_PORT ?? 3001;
+  const port = process.env.PORT ?? process.env.BACKEND_PORT ?? 3001;
   await app.listen(port, '0.0.0.0');
   console.log(`🚀 JobFlash Backend đang chạy tại http://localhost:${port}/api/v1`);
   console.log(`🌐 Truy cập từ điện thoại qua mạng LAN: http://192.168.4.10:${port}/api/v1`);

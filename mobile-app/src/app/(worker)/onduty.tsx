@@ -121,6 +121,10 @@ export default function WorkerOnDutyScreen() {
         .filter(Boolean);
 
     const isTransport = activeData.category === 'van-chuyen';
+    const voucherMatch = (activeData.description || '').match(/\[Khuyến mãi\]:\s*([^\(]+)\(-(\d+)đ/);
+    const hasVoucher = Boolean(voucherMatch);
+    const voucherLabel = voucherMatch ? voucherMatch[1].trim() : '';
+    const voucherDiscountAmount = voucherMatch ? parseInt(voucherMatch[2], 10) : 0;
     const dropoffLine = detailLines.find((l) => l.startsWith('Giao tới:'));
     const dropoffAddress = dropoffLine ? dropoffLine.replace('Giao tới:', '').trim() : '';
     const recipientLine = detailLines.find((l) => l.startsWith('Người nhận:'));
@@ -133,15 +137,17 @@ export default function WorkerOnDutyScreen() {
     useEffect(() => {
         if (!activeData.jobId) return;
         SocketClient.emit('job:join_room', { jobId: activeData.jobId });
-        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string }) => {
-            if (data?.jobId === activeData.jobId) {
-                useJobTrackingStore.getState().setActiveWorkerAssignment(null);
-                Alert.alert(
-                    language === 'vi' ? 'Đơn đã được hủy' : 'Gig Cancelled',
-                    language === 'vi' ? 'Khách hàng đã hủy yêu cầu này.' : 'The client cancelled this gig.',
-                    [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
-                );
-            }
+        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string; reason?: string }) => {
+            if (data?.jobId && data.jobId !== activeData.jobId) return;
+            useJobTrackingStore.getState().setActiveWorkerAssignment(null);
+            const cancelReasonText = data?.reason || 'Đơn hàng này đã bị can thiệp hủy bởi Quản trị viên hệ thống.';
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Gig Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"\n\nBạn sẽ được điều hướng về màn hình chính.`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
+            );
         });
         return () => {
             offCancelled();
@@ -351,8 +357,8 @@ export default function WorkerOnDutyScreen() {
                             pathname: '/(shared)/call',
                             params: {
                                 jobId: activeData.jobId || '',
-                                name: `${customerName} (Người Thuê)`,
-                                role: 'Người Thuê Việc',
+                                name: customerName,
+                                role: 'Khách thuê',
                                 phone: customerPhone,
                             },
                         }),
@@ -570,6 +576,7 @@ export default function WorkerOnDutyScreen() {
                 category: activeData.category,
                 wagePerWorker: activeData.wagePerWorker,
                 paymentMethod: activeData.paymentMethod,
+                description: activeData.description,
             },
         });
     };
@@ -848,6 +855,38 @@ export default function WorkerOnDutyScreen() {
                                 )}
                             </View>
                         )}
+
+                        {/* Chi tiết Hóa đơn & Thù lao ca làm */}
+                        <View
+                            style={{
+                                padding: 14,
+                                borderRadius: 18,
+                                backgroundColor: colors.surface,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                gap: 6,
+                            }}
+                        >
+                            <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                    {language === 'vi' ? 'Hóa đơn & Tiền công thợ' : 'Job Wage & Invoice'}
+                                </Text>
+                                <Text style={{ fontSize: 14, fontWeight: '800', color: colors.secondary }}>
+                                    {Number(activeData.wagePerWorker || 350000).toLocaleString('vi-VN')} đ
+                                </Text>
+                            </View>
+
+                            {hasVoucher && (
+                                <View style={{ padding: 8, borderRadius: 10, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0' }}>
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                                        🎁 Khách áp dụng {voucherLabel} (-{voucherDiscountAmount.toLocaleString('vi-VN')}đ)
+                                    </Text>
+                                    <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                        ✓ JobFlash tài trợ 100% khuyến mãi. Thợ nhận đủ đúng số tiền ban đầu {Number(activeData.wagePerWorker || 350000).toLocaleString('vi-VN')} đ (không bị trừ theo giảm giá của khách).
+                                    </Text>
+                                </View>
+                            )}
+                        </View>
 
                         {/* Chi tiết yêu cầu / Điểm giao / Người nhận */}
                         {detailLines.length > 0 && (

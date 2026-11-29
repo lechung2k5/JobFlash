@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
+import { usePromotionStore } from '../../store/usePromotionStore';
 import {
     ArrowLeft,
     Crosshair,
@@ -76,6 +77,10 @@ export default function RequesterRadarScreen() {
         isScanning?: string;
         paymentMethod?: string;
         totalPrice?: string;
+        originalPrice?: string;
+        discountAmount?: string;
+        voucherCode?: string;
+        customerPaid?: string;
         jobNote?: string;
     }>();
 
@@ -164,12 +169,12 @@ export default function RequesterRadarScreen() {
     const canCancel = elapsedSeconds >= MIN_SCAN_TIME;
     const cancelCooldown = Math.max(0, MIN_SCAN_TIME - elapsedSeconds);
 
-    // Tự động mở rộng bán kính quét theo thời gian:
-    // Phút 1 (180s - 120s): 3km; Phút 2 (120s - 60s): 5km; Phút 3 (60s - 0s): 10km
+    // Tự động mở rộng bán kính quét ra xa dần theo thời gian: 5km -> 10km -> 20km -> 35km
     const currentRadius = useMemo(() => {
-        if (elapsedSeconds < 60) return 3;
-        if (elapsedSeconds < 120) return 5;
-        return 10;
+        if (elapsedSeconds < 30) return 5;
+        if (elapsedSeconds < 60) return 10;
+        if (elapsedSeconds < 120) return 20;
+        return 35;
     }, [elapsedSeconds]);
 
     // Thanh tiến trình thời gian quét (Top Progress Bar)
@@ -343,6 +348,9 @@ export default function RequesterRadarScreen() {
                 const parsedTotal = parseFloat(params.totalPrice || '');
                 const finalPrice = !isNaN(parsedTotal) && parsedTotal > 0 ? parsedTotal : 250000;
                 const wagePerWorker = Math.round(finalPrice / Math.max(1, targetWorkers));
+                const discountAmount = params.discountAmount ? parseFloat(params.discountAmount) : 0;
+                const voucherCode = params.voucherCode || '';
+                const customerPaid = params.customerPaid ? parseFloat(params.customerPaid) : Math.max(0, finalPrice - discountAmount);
                 const jobAddr =
                     currentAddress !== 'Chưa chọn vị trí' && currentAddress !== 'Đang lấy vị trí GPS...'
                         ? currentAddress
@@ -376,9 +384,16 @@ export default function RequesterRadarScreen() {
                         latitude: currentLat || 10.7769,
                         longitude: currentLng || 106.7009,
                         address: jobAddr,
+                        originalPrice: finalPrice,
+                        discountAmount,
+                        voucherCode,
+                        customerPaid,
                     });
 
                     if (isMounted && created?.id) {
+                        if (voucherCode) {
+                            usePromotionStore.getState().recordVoucherUsed(voucherCode);
+                        }
                         setActiveJobId(created.id);
                         SocketClient.emit('job:join_room', { jobId: created.id });
                     }
@@ -430,6 +445,19 @@ export default function RequesterRadarScreen() {
             }
         });
 
+        const offJobCancelled = SocketClient.on('job:cancelled', (payload: any) => {
+            if (!isMounted) return;
+            if (activeJobIdRef.current && payload?.jobId && payload.jobId !== activeJobIdRef.current) return;
+            const cancelReasonText = payload?.reason || 'Đơn hàng đã bị can thiệp hủy bởi Quản trị viên.';
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Gig Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [{ text: 'OK', onPress: () => router.replace('/(requester)') }]
+            );
+        });
+
         // Polling dự phòng mỗi 3s đề phòng Socket bị lỡ sự kiện job:accepted
         const pollTimer = activeJobId
             ? setInterval(() => {
@@ -447,6 +475,7 @@ export default function RequesterRadarScreen() {
             if (pollTimer) clearInterval(pollTimer);
             offAccepted();
             offWorkerCancelled();
+            offJobCancelled();
         };
     }, [screenState, activeJobId]);
 

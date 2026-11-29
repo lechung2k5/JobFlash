@@ -6,6 +6,7 @@ import { useRouter, useFocusEffect, useLocalSearchParams } from 'expo-router';
 import * as Location from 'expo-location';
 import { Radar, Wallet, LogOut, Edit3, CheckSquare, Square, X } from 'lucide-react-native';
 import GlassBottomBar from '../../components/GlassBottomBar';
+import LiquidGlassBackdrop from '../../components/LiquidGlassBackdrop';
 import { useAuthStore } from '../../store/useAuthStore';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
@@ -231,7 +232,7 @@ export default function WorkerHomeScreen() {
                 lng,
             });
         } else {
-            SocketClient.emit('worker:go_offline', currentUser.id);
+            SocketClient.emit('worker:go_offline', { workerId: currentUser.id });
         }
     }, [currentUser?.id]);
 
@@ -309,61 +310,6 @@ export default function WorkerHomeScreen() {
             .catch(() => {});
     }, [currentUser?.id]);
 
-    const shownJobIdsRef = useRef<Set<string>>(new Set());
-
-    // Lắng nghe sự kiện nổ đơn Realtime qua Socket.io + Polling dự phòng trên Web
-    useEffect(() => {
-        if (!workerOnline || !currentUser?.id) return;
-
-        const openJobAlert = (job: any) => {
-            if (!job?.id) return;
-            if (useJobTrackingStore.getState().activeWorkerAssignment) return;
-            if (shownJobIdsRef.current.has(job.id)) return;
-            shownJobIdsRef.current.add(job.id);
-            router.push({
-                pathname: '/(worker)/alert',
-                params: {
-                    jobId: job.id,
-                    title: job.title,
-                    category: job.category,
-                    address: job.address,
-                    description: job.description || '',
-                    paymentMethod: job.paymentMethod || 'CASH',
-                    workersNeeded: String(job.workersNeeded || 1),
-                    requesterName: job.requester?.fullName || '',
-                    wagePerWorker: String(job.wagePerWorker || 0),
-                    wageType: job.wageType || 'PACKAGE',
-                    distanceMeters: job.distanceMeters ? String(job.distanceMeters) : '',
-                    jobLat: job.latitude ? String(job.latitude) : '',
-                    jobLng: job.longitude ? String(job.longitude) : '',
-                },
-            });
-        };
-
-        const offNewJob = SocketClient.on('worker:new_job', openJobAlert);
-
-        // Trên Web: polling dự phòng mỗi 3s (bán kính rộng 5000km để demo PC + Điện thoại khác vị trí GPS)
-        const webPollTimer =
-            Platform.OS === 'web'
-                ? setInterval(() => {
-                      if (useJobTrackingStore.getState().activeWorkerAssignment) return;
-                      JobFlashAPI.jobs
-                          .getAvailableJobs(undefined, undefined, 5000)
-                          .then((list) => {
-                              if (Array.isArray(list) && list.length > 0) {
-                                  openJobAlert(list[0]);
-                              }
-                          })
-                          .catch(() => {});
-                  }, 3000)
-                : null;
-
-        return () => {
-            offNewJob();
-            if (webPollTimer) clearInterval(webPollTimer);
-        };
-    }, [workerOnline, currentUser?.id]);
-
     const handleLogout = () => {
         Alert.alert(
             language === 'vi' ? 'Đăng xuất tài khoản' : 'Log Out',
@@ -384,7 +330,8 @@ export default function WorkerHomeScreen() {
     };
 
     return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
+            <LiquidGlassBackdrop />
             <View style={{ flex: 1, position: 'relative' }}>
                 <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
                     {/* Header Coral-Rose Gradient */}

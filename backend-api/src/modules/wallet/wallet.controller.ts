@@ -2,6 +2,7 @@ import { Controller, Get, Post, Body, UseGuards, Request, Query } from '@nestjs/
 import { AuthGuard } from '@nestjs/passport';
 import { ApiTags, ApiOperation, ApiBearerAuth, ApiQuery } from '@nestjs/swagger';
 import { WalletService } from './wallet.service.js';
+import { AdminGuard } from '../admin/admin.guard.js';
 
 @ApiTags('Wallet - Ví tiền, Thu 10% hoa hồng, Rút tiền & Tự động quyết toán qua ngày')
 @Controller('wallet')
@@ -26,12 +27,16 @@ export class WalletController {
   }
 
   @Post('auto-settlement/run')
+  @ApiBearerAuth()
+  @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Kích hoạt tự động quyết toán rút tiền qua ngày mới cho thợ (trừ nợ hoa hồng & rút về ví)' })
   async triggerAutoSettlement(@Body('workerId') workerId?: string) {
     return this.walletService.processDailyAutoSettlement(workerId);
   }
 
   @Get('auto-settlement/history')
+  @ApiBearerAuth()
+  @UseGuards(AdminGuard)
   @ApiOperation({ summary: 'Xem lịch sử các đợt hệ thống tự động quyết toán rút tiền qua ngày mới' })
   @ApiQuery({ name: 'limit', required: false, type: Number })
   async getAutoSettlementHistory(@Query('limit') limit?: number) {

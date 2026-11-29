@@ -5,6 +5,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter } from 'expo-router';
 import { ArrowLeft, Wallet, AlertCircle, ArrowUpRight, ArrowDownLeft, QrCode, CheckCircle2, X, Zap, Clock, ArrowDownToLine, Building2 } from 'lucide-react-native';
 import GlassBottomBar from '../../components/GlassBottomBar';
+import LiquidGlassBackdrop from '../../components/LiquidGlassBackdrop';
 import { useAppTheme } from '../../constants/theme';
 import { useI18n } from '../../i18n';
 import { JobFlashAPI } from '../../services/apiClient';
@@ -183,8 +184,13 @@ export default function WorkerWalletScreen() {
             Alert.alert(t('common.error'), language === 'vi' ? 'Số tiền rút tối thiểu là 10.000 đ' : 'Minimum withdrawal is 10,000 đ');
             return;
         }
-        if (amountNum > actualWithdrawable) {
-            Alert.alert(t('common.error'), language === 'vi' ? 'Số tiền rút không được vượt quá số tiền thực tế khả dụng' : 'Amount exceeds available balance');
+        if (amountNum > currentWithdrawLimit) {
+            Alert.alert(
+                t('common.error'),
+                language === 'vi'
+                    ? `Số tiền rút tối đa là ${currentWithdrawLimit.toLocaleString('vi-VN')} đ (Ví JobFlash phải duy trì tối thiểu 50.000 đ để nhận đơn).`
+                    : `Maximum withdrawable amount is ${currentWithdrawLimit.toLocaleString('vi-VN')} đ (minimum 50,000 đ must remain in JobFlash Wallet).`
+            );
             return;
         }
         setIsWithdrawing(true);
@@ -204,8 +210,13 @@ export default function WorkerWalletScreen() {
         }
     };
 
+    const MIN_WALLET_BALANCE = 50000;
     // Số tiền thực tế được rút về ví = (Thù lao Online chưa rút) - (Phí dịch vụ 10% tiền mặt cần nộp)
     const actualWithdrawable = Math.max(0, earningsBalance - cashCommissionDebt);
+    // Số tiền có thể rút ra ngân hàng từ Ví JobFlash (luôn giữ lại tối thiểu 50.000 đ để nhận đơn)
+    const walletWithdrawable = Math.max(0, depositBalance - MIN_WALLET_BALANCE);
+    const maxBankWithdrawable = actualWithdrawable + walletWithdrawable;
+    const currentWithdrawLimit = withdrawTarget === 'JOBFLASH_WALLET' ? actualWithdrawable : maxBankWithdrawable;
 
     // Tự động khấu trừ phần thu nhập Online gộp và phí dịch vụ nếu đã rút số tiền tương ứng
     const remainingGross = earningsBalance > 0
@@ -216,7 +227,8 @@ export default function WorkerWalletScreen() {
         : 0;
 
     return (
-        <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
+        <SafeAreaView edges={['top', 'left', 'right']} style={{ flex: 1, backgroundColor: colors.background }}>
+            <LiquidGlassBackdrop />
             <View style={{ flex: 1, position: 'relative' }}>
                 <ScrollView contentContainerStyle={{ paddingBottom: 110 }} showsVerticalScrollIndicator={false}>
                     {/* Top Bar */}
@@ -266,29 +278,45 @@ export default function WorkerWalletScreen() {
                         >
                             <Text style={{ fontSize: 13, color: '#fce7f3', fontWeight: '600' }}>
                                 {language === 'vi'
-                                    ? (actualWithdrawable > 0 || cashCommissionDebt > 0
-                                        ? `Tổng thu nhập (${completedJobsCount} ca hoàn thành)`
-                                        : 'Tổng thu nhập (Đã rút hết về ví)')
-                                    : (actualWithdrawable > 0 || cashCommissionDebt > 0
-                                        ? `Total Earnings (${completedJobsCount} completed)`
-                                        : 'Total Earnings (Fully Withdrawn)')}
+                                    ? `Tổng thu nhập hôm nay (${todayJobsCount} ca)`
+                                    : `Today's Earnings (${todayJobsCount} gigs)`}
                             </Text>
                             <Text style={{ fontSize: 32, fontWeight: '800', color: '#ffffff', marginTop: 3 }}>
-                                {remainingGross.toLocaleString('vi-VN')} {t('common.currency')}
+                                {todayEarnings.toLocaleString('vi-VN')} {t('common.currency')}
                             </Text>
 
-                            {/* Doanh thu hôm nay (cộng dồn cả ca tiền mặt & online) */}
-                            {todayEarnings > 0 && (
-                                <View style={{ flexDirection: 'row', alignItems: 'center', marginTop: 5 }}>
-                                    <View style={{ paddingHorizontal: 9, paddingVertical: 3.5, borderRadius: 8, backgroundColor: 'rgba(255,255,255,0.22)' }}>
-                                        <Text style={{ fontSize: 11.5, color: '#ffffff', fontWeight: '700' }}>
-                                            {language === 'vi'
-                                                ? `Doanh thu hôm nay: ${todayEarnings.toLocaleString('vi-VN')} đ (${todayJobsCount} ca)`
-                                                : `Today's revenue: ${todayEarnings.toLocaleString('vi-VN')} đ (${todayJobsCount} gigs)`}
+                            {/* Thẻ Số dư Ví JobFlash đồng bộ 100% với Admin & quy tắc tối thiểu 50k */}
+                            <View
+                                style={{
+                                    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+                                    borderRadius: 16,
+                                    padding: 13,
+                                    marginTop: 12,
+                                    borderWidth: 1,
+                                    borderColor: depositBalance < MIN_WALLET_BALANCE ? 'rgba(252, 165, 165, 0.7)' : 'rgba(255, 255, 255, 0.25)',
+                                }}
+                            >
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                                        <Wallet size={15} color="#ffffff" />
+                                        <Text style={{ fontSize: 13, color: '#ffffff', fontWeight: '700' }}>
+                                            {language === 'vi' ? 'Số dư Ví JobFlash:' : 'JobFlash Wallet Balance:'}
                                         </Text>
                                     </View>
+                                    <Text style={{ fontSize: 18, color: '#86efac', fontWeight: '900' }}>
+                                        {depositBalance.toLocaleString('vi-VN')} đ
+                                    </Text>
                                 </View>
-                            )}
+                                <Text style={{ fontSize: 11, color: depositBalance < MIN_WALLET_BALANCE ? '#fecaca' : '#e0f2fe', fontWeight: '600', marginTop: 4 }}>
+                                    {depositBalance < MIN_WALLET_BALANCE
+                                        ? (language === 'vi'
+                                            ? 'Cảnh báo: Số dư dưới 50.000 đ — Tạm khóa nhận đơn mới'
+                                            : 'Warning: Below 50,000 đ — Cannot accept new jobs')
+                                        : (language === 'vi'
+                                            ? `Có thể rút tối đa ${walletWithdrawable.toLocaleString('vi-VN')} đ (giữ tối thiểu 50.000 đ để nhận đơn)`
+                                            : `Max withdrawable: ${walletWithdrawable.toLocaleString('vi-VN')} đ (50,000 đ min required)`)}
+                                </Text>
+                            </View>
 
                             {/* Bảng chi tiết: Phí 10% Online & Phí 10% Tiền mặt khấu trừ & Số tiền thực tế rút về ví */}
                             <View
@@ -369,16 +397,24 @@ export default function WorkerWalletScreen() {
                             <TouchableOpacity
                                 activeOpacity={0.88}
                                 onPress={() => {
-                                    if (actualWithdrawable <= 0) {
+                                    if (actualWithdrawable <= 0 && walletWithdrawable <= 0) {
                                         Alert.alert(
                                             t('common.notice'),
                                             language === 'vi'
-                                                ? 'Hiện tại bạn chưa có số dư khả dụng để rút tiền.'
-                                                : 'You currently have no withdrawable balance.'
+                                                ? (depositBalance > 0
+                                                    ? `Ví JobFlash hiện có ${depositBalance.toLocaleString('vi-VN')} đ. Bạn cần giữ lại tối thiểu 50.000 đ để nhận đơn nên chưa thể rút thêm.`
+                                                    : 'Hiện tại bạn chưa có số dư khả dụng để rút tiền.')
+                                                : 'You currently have no withdrawable balance above the 50,000 đ minimum.'
                                         );
                                         return;
                                     }
-                                    setWithdrawAmount(actualWithdrawable.toString());
+                                    if (actualWithdrawable > 0) {
+                                        setWithdrawTarget('JOBFLASH_WALLET');
+                                        setWithdrawAmount(actualWithdrawable.toString());
+                                    } else {
+                                        setWithdrawTarget('BANK');
+                                        setWithdrawAmount(walletWithdrawable.toString());
+                                    }
                                     setShowWithdrawModal(true);
                                 }}
                                 style={[{
@@ -755,11 +791,19 @@ export default function WorkerWalletScreen() {
                                 </View>
                                 <View style={{ height: 1, backgroundColor: colors.border }} />
                                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                    <Text style={{ fontSize: 13, color: colors.textSecondary }}>
+                                        {language === 'vi' ? 'Ví JobFlash (giữ tối thiểu 50k):' : 'JobFlash Wallet (50k min):'}
+                                    </Text>
+                                    <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                        {depositBalance.toLocaleString('vi-VN')} đ
+                                    </Text>
+                                </View>
+                                <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
                                     <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
-                                        {language === 'vi' ? 'Thực tế rút về ví:' : 'Actual withdrawable:'}
+                                        {language === 'vi' ? 'Tối đa có thể rút:' : 'Max withdrawable:'}
                                     </Text>
                                     <Text style={{ fontSize: 18, fontWeight: '900', color: colors.primary }} numberOfLines={1}>
-                                        {actualWithdrawable.toLocaleString('vi-VN')} đ
+                                        {currentWithdrawLimit.toLocaleString('vi-VN')} đ
                                     </Text>
                                 </View>
                                 <View style={{ height: 1, backgroundColor: colors.border }} />
@@ -856,7 +900,7 @@ export default function WorkerWalletScreen() {
                                 {[100000, 200000, 500000].map((amt) => (
                                     <TouchableOpacity
                                         key={amt}
-                                        onPress={() => setWithdrawAmount(Math.min(amt, actualWithdrawable).toString())}
+                                        onPress={() => setWithdrawAmount(Math.min(amt, currentWithdrawLimit).toString())}
                                         style={{
                                             flex: 1,
                                             paddingVertical: 8,
@@ -873,18 +917,18 @@ export default function WorkerWalletScreen() {
                                     </TouchableOpacity>
                                 ))}
                                 <TouchableOpacity
-                                    onPress={() => setWithdrawAmount(actualWithdrawable.toString())}
+                                    onPress={() => setWithdrawAmount(currentWithdrawLimit.toString())}
                                     style={{
                                         flex: 1,
                                         paddingVertical: 8,
                                         borderRadius: 10,
                                         backgroundColor: colors.surfaceContainer,
                                         borderWidth: 1,
-                                        borderColor: Number(withdrawAmount) === actualWithdrawable && actualWithdrawable > 0 ? colors.primary : colors.border,
+                                        borderColor: Number(withdrawAmount) === currentWithdrawLimit && currentWithdrawLimit > 0 ? colors.primary : colors.border,
                                         alignItems: 'center',
                                     }}
                                 >
-                                    <Text style={{ fontSize: 12, fontWeight: '700', color: Number(withdrawAmount) === actualWithdrawable && actualWithdrawable > 0 ? colors.primary : colors.textSecondary }}>
+                                    <Text style={{ fontSize: 12, fontWeight: '700', color: Number(withdrawAmount) === currentWithdrawLimit && currentWithdrawLimit > 0 ? colors.primary : colors.textSecondary }}>
                                         {language === 'vi' ? 'Tất cả' : 'All'}
                                     </Text>
                                 </TouchableOpacity>

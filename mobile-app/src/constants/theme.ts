@@ -1,5 +1,5 @@
 import React, { createContext, useContext, useState } from 'react';
-import { useColorScheme } from 'react-native';
+import { Platform, useColorScheme } from 'react-native';
 
 export type ThemeMode = 'light' | 'dark' | 'system';
 
@@ -42,7 +42,7 @@ export interface ThemeColors {
 
 export const LIGHT_COLORS: ThemeColors = {
     primary: '#2563eb',
-    primaryContainer: '#3b82f6',
+    primaryContainer: '#38bdf8',
     onPrimary: '#ffffff',
     primaryFixed: '#dbeafe',
 
@@ -51,24 +51,24 @@ export const LIGHT_COLORS: ThemeColors = {
     onSecondary: '#ffffff',
     secondaryFixed: '#e0f2fe',
 
-    tertiary: '#1d4ed8',
+    tertiary: '#4f46e5',
 
-    background: '#f8fafc',
-    surface: '#ffffff',
-    surfaceDim: '#e2e8f0',
-    surfaceContainerLow: '#f1f5f9',
-    surfaceContainer: '#eff6ff',
-    surfaceContainerHigh: '#dbeafe',
+    background: '#eef4ff',
+    surface: 'rgba(255, 255, 255, 0.74)',
+    surfaceDim: 'rgba(226, 232, 240, 0.7)',
+    surfaceContainerLow: 'rgba(255, 255, 255, 0.56)',
+    surfaceContainer: 'rgba(255, 255, 255, 0.62)',
+    surfaceContainerHigh: 'rgba(219, 234, 254, 0.75)',
 
     onSurface: '#0f172a',
     onSurfaceVariant: '#334155',
     outline: '#64748b',
-    outlineVariant: '#cbd5e1',
+    outlineVariant: 'rgba(148, 163, 184, 0.35)',
 
-    card: '#ffffff',
-    border: '#e2e8f0',
+    card: 'rgba(255, 255, 255, 0.76)',
+    border: 'rgba(100, 116, 139, 0.35)',
     text: '#0f172a',
-    textSecondary: '#64748b',
+    textSecondary: '#475569',
     textTertiary: '#94a3b8',
     placeholder: '#94a3b8',
 
@@ -78,35 +78,35 @@ export const LIGHT_COLORS: ThemeColors = {
 };
 
 export const DARK_COLORS: ThemeColors = {
-    primary: '#3b82f6',
-    primaryContainer: '#1d4ed8',
+    primary: '#38bdf8',
+    primaryContainer: '#2563eb',
     onPrimary: '#ffffff',
-    primaryFixed: '#172554',
+    primaryFixed: '#0c2348',
 
     secondary: '#38bdf8',
     secondaryContainer: '#0284c7',
     onSecondary: '#ffffff',
     secondaryFixed: '#082f49',
 
-    tertiary: '#60a5fa',
+    tertiary: '#818cf8',
 
-    background: '#0b0f19',
-    surface: '#111827',
-    surfaceDim: '#0f172a',
-    surfaceContainerLow: '#1e293b',
-    surfaceContainer: '#1e293b',
-    surfaceContainerHigh: '#334155',
+    background: '#050814',
+    surface: 'rgba(255, 255, 255, 0.065)',
+    surfaceDim: 'rgba(9, 14, 28, 0.72)',
+    surfaceContainerLow: 'rgba(255, 255, 255, 0.045)',
+    surfaceContainer: 'rgba(255, 255, 255, 0.085)',
+    surfaceContainerHigh: 'rgba(255, 255, 255, 0.14)',
 
     onSurface: '#f8fafc',
-    onSurfaceVariant: '#94a3b8',
+    onSurfaceVariant: '#cbd5e1',
     outline: '#64748b',
-    outlineVariant: '#334155',
+    outlineVariant: 'rgba(255, 255, 255, 0.14)',
 
-    card: '#111827',
-    border: '#1e293b',
+    card: 'rgba(19, 26, 46, 0.64)',
+    border: 'rgba(255, 255, 255, 0.24)',
     text: '#f8fafc',
-    textSecondary: '#94a3b8',
-    textTertiary: '#64748b',
+    textSecondary: '#cbd5e1',
+    textTertiary: '#94a3b8',
     placeholder: '#64748b',
 
     success: '#10b981',
@@ -115,13 +115,28 @@ export const DARK_COLORS: ThemeColors = {
 };
 
 export const GRADIENTS = {
-    electric: ['#1d4ed8', '#2563eb', '#3b82f6'] as const,
-    primary: ['#1e40af', '#2563eb'] as const,
-    worker: ['#0284c7', '#2563eb', '#1d4ed8'] as const,
-    cardGlassLight: ['rgba(255, 255, 255, 0.95)', 'rgba(255, 255, 255, 0.85)'] as const,
-    cardGlassDark: ['rgba(17, 24, 39, 0.95)', 'rgba(15, 23, 42, 0.85)'] as const,
+    electric: ['#0284c7', '#2563eb', '#4f46e5'] as const,
+    primary: ['#0ea5e9', '#2563eb'] as const,
+    worker: ['#0ea5e9', '#2563eb', '#4338ca'] as const,
+    cardGlassLight: ['rgba(255, 255, 255, 0.86)', 'rgba(255, 255, 255, 0.58)'] as const,
+    cardGlassDark: ['rgba(255, 255, 255, 0.09)', 'rgba(15, 23, 42, 0.55)'] as const,
     success: ['#059669', '#10b981'] as const,
 };
+
+export const getLiquidGlassStyle = (isDark: boolean) => ({
+    backgroundColor: isDark ? 'rgba(255, 255, 255, 0.065)' : 'rgba(255, 255, 255, 0.72)',
+    borderWidth: 1,
+    borderColor: isDark ? 'rgba(255, 255, 255, 0.22)' : 'rgba(100, 116, 139, 0.32)',
+    ...(Platform.OS === 'web'
+        ? {
+              backdropFilter: 'blur(26px) saturate(185%)',
+              WebkitBackdropFilter: 'blur(26px) saturate(185%)',
+              boxShadow: isDark
+                  ? 'inset 0 1px 0 rgba(255,255,255,0.2), 0 12px 32px rgba(0,0,0,0.45)'
+                  : 'inset 0 1px 0 rgba(255,255,255,0.95), 0 10px 30px rgba(37,99,235,0.08)',
+          }
+        : {}),
+});
 
 export const SHADOWS = {
     soft: {

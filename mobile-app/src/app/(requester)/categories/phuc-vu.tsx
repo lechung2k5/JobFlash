@@ -15,7 +15,7 @@ import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
 import { useLocationStore } from '../../../store/useLocationStore';
-import { usePromotionStore, VoucherItem } from '../../../store/usePromotionStore';
+import { usePromotionStore, VoucherItem, filterVouchersForCategory } from '../../../store/usePromotionStore';
 import {
     ArrowLeft,
     MapPin,
@@ -156,7 +156,11 @@ export const UNIFORM_OPTIONS = [
 
 export default function PhucVuJobScreen() {
     const router = useRouter();
-    const availableVouchers = usePromotionStore((state) => state.bookingVouchers);
+    const allVouchers = usePromotionStore((state) => state.bookingVouchers);
+    const availableVouchers = useMemo(
+        () => filterVouchersForCategory(allVouchers, 'phuc-vu'),
+        [allVouchers]
+    );
     const localParams = useLocalSearchParams<{ address?: string; lat?: string; lng?: string }>();
     const savedLocation = useLocationStore((state) => state);
     const setStoreLocation = useLocationStore((state) => state.setLocation);
@@ -581,9 +585,23 @@ export default function PhucVuJobScreen() {
             Alert.alert('Chưa nhập mã', 'Vui lòng nhập mã ưu đãi để áp dụng.');
             return;
         }
-        const found = availableVouchers.find((v) => v.code.toUpperCase() === code);
+        const found = allVouchers.find((v) => v.code.toUpperCase() === code);
         if (!found) {
             Alert.alert('Mã không hợp lệ', `Mã "${code}" không tồn tại hoặc đã hết hạn.`);
+            return;
+        }
+        const target = (found.targetCategory || 'ALL').toUpperCase().trim();
+        if (target !== 'ALL' && target.toLowerCase() !== 'phuc-vu') {
+            Alert.alert('Không thể áp dụng', 'Mã ưu đãi này chỉ áp dụng cho nhóm ngành khác.');
+            return;
+        }
+        const userUsage = usePromotionStore.getState().getUserVoucherUsage(found.code);
+        const maxPerUser = found.maxUsesPerUser || 1;
+        if (userUsage >= maxPerUser) {
+            Alert.alert(
+                'Đã hết lượt sử dụng',
+                `Mã "${found.code}" chỉ cho phép sử dụng tối đa ${maxPerUser} lần trên mỗi tài khoản.`
+            );
             return;
         }
         if (subtotal > 0 && subtotal < found.minOrderValue) {
@@ -600,6 +618,15 @@ export default function PhucVuJobScreen() {
     };
 
     const handleSelectVoucherItem = (voucher: VoucherItem) => {
+        const userUsage = usePromotionStore.getState().getUserVoucherUsage(voucher.code);
+        const maxPerUser = voucher.maxUsesPerUser || 1;
+        if (userUsage >= maxPerUser) {
+            Alert.alert(
+                'Đã hết lượt sử dụng',
+                `Mã "${voucher.code}" chỉ cho phép sử dụng tối đa ${maxPerUser} lần trên mỗi tài khoản.`
+            );
+            return;
+        }
         if (subtotal > 0 && subtotal < voucher.minOrderValue) {
             Alert.alert('Chưa đủ điều kiện', `Mã ${voucher.code} yêu cầu đơn từ ${voucher.minOrderValue.toLocaleString('vi-VN')} đ.`);
             return;
@@ -732,7 +759,11 @@ export default function PhucVuJobScreen() {
                 workersCount: String(workersCount || 1),
                 category: 'phuc-vu',
                 isScanning: 'true',
-                totalPrice: String(grandTotal),
+                totalPrice: String(subtotal),
+                originalPrice: String(subtotal),
+                discountAmount: String(voucherDiscount),
+                voucherCode: selectedVoucher?.code || '',
+                customerPaid: String(grandTotal),
                 paymentMethod: selectedPaymentMethod?.type || 'CASH',
                 paymentMethodTitle: selectedPaymentMethod?.title || 'Tiền mặt',
                 jobNote: fullJobNote,
@@ -2042,7 +2073,10 @@ export default function PhucVuJobScreen() {
                         <View style={{ gap: 12 }}>
                             {availableVouchers.map((v) => {
                                 const isCurrentSelected = selectedVoucher?.code === v.code;
-                                const isEligible = subtotal === 0 || subtotal >= v.minOrderValue;
+                                const userUsage = usePromotionStore.getState().getUserVoucherUsage(v.code);
+                                const maxPerUser = v.maxUsesPerUser || 1;
+                                const isLimitReached = userUsage >= maxPerUser;
+                                const isEligible = (subtotal === 0 || subtotal >= v.minOrderValue) && !isLimitReached;
                                 return (
                                     <View
                                         key={v.code}
@@ -2071,6 +2105,10 @@ export default function PhucVuJobScreen() {
                                                         <TouchableOpacity onPress={handleRemoveVoucher} style={{ paddingHorizontal: 12, paddingVertical: 6, borderRadius: 8, backgroundColor: '#fee2e2', borderWidth: 1, borderColor: '#fca5a5' }}>
                                                             <Text style={{ fontSize: 11, fontWeight: '700', color: '#dc2626' }}>Bỏ chọn</Text>
                                                         </TouchableOpacity>
+                                                    ) : isLimitReached ? (
+                                                        <View style={{ paddingHorizontal: 10, paddingVertical: 4, borderRadius: 8, backgroundColor: colors.surfaceContainer }}>
+                                                            <Text style={{ fontSize: 10, fontWeight: '600', color: colors.textSecondary }}>Hết lượt/TK</Text>
+                                                        </View>
                                                     ) : isEligible ? (
                                                         <TouchableOpacity onPress={() => handleSelectVoucherItem(v)} style={{ paddingHorizontal: 14, paddingVertical: 6, borderRadius: 8, backgroundColor: colors.primary }}>
                                                             <Text style={{ fontSize: 11, fontWeight: '800', color: '#ffffff' }}>Dùng ngay</Text>
@@ -2081,7 +2119,12 @@ export default function PhucVuJobScreen() {
                                                         </View>
                                                     )}
                                                 </View>
-                                                {!isEligible && subtotal > 0 && (
+                                                {isLimitReached && (
+                                                    <Text style={{ fontSize: 11, color: '#ef4444', marginTop: 6, fontWeight: '600' }}>
+                                                        Bạn đã dùng hết {maxPerUser}/{maxPerUser} lượt mã này trên tài khoản
+                                                    </Text>
+                                                )}
+                                                {!isLimitReached && !isEligible && subtotal > 0 && (
                                                     <Text style={{ fontSize: 11, color: '#f59e0b', marginTop: 6, fontWeight: '600' }}>
                                                         Cần thêm {(v.minOrderValue - subtotal).toLocaleString('vi-VN')} đ để dùng mã này
                                                     </Text>

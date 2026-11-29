@@ -441,12 +441,13 @@ export const useJobTrackingStore = create<JobTrackingState>()(
                 const category = params?.category || 'phuc-vu';
                 const isTechnical = category === 'sua-chua' || category === 'chuyen-mon';
                 const paymentMethod = params?.paymentMethod || 'wallet';
+                const pmUpper = String(paymentMethod).toUpperCase();
                 let methodLabel = params?.paymentMethodLabel || 'Ví JobFlash';
                 let statusText = params?.paymentStatusText || 'Ví JobFlash • Đã tạm giữ';
-                if (paymentMethod === 'card') {
-                    methodLabel = 'MoMo / Visa •••• 8868';
-                    statusText = 'MoMo / Visa •••• 8868 • Thanh toán tự động';
-                } else if (paymentMethod === 'cash') {
+                if (['CARD', 'CREDIT_CARD', 'ATM_NAPAS', 'E_WALLET'].includes(pmUpper)) {
+                    methodLabel = params?.paymentMethodLabel || 'Thẻ / Ví liên kết (MoMo/Visa)';
+                    statusText = 'Thẻ / Ví liên kết • Thanh toán tự động';
+                } else if (pmUpper === 'CASH') {
                     methodLabel = 'Tiền mặt';
                     statusText = 'Tiền mặt • Trả trực tiếp khi hoàn tất';
                 }

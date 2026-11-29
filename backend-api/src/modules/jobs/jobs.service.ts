@@ -43,21 +43,33 @@ export class JobsService {
     }
 
     const totalWage = dto.workersNeeded * dto.wagePerWorker;
+    const discountAmount = Number(dto.discountAmount || 0);
+    const customerPayAmount =
+      dto.customerPaid !== undefined
+        ? Number(dto.customerPaid)
+        : Math.max(0, totalWage - discountAmount);
     const rawPm = (dto.paymentMethod || 'CASH').toUpperCase();
     const isJobFlashWallet = rawPm === 'WALLET' || rawPm.includes('JOBFLASH');
+
+    // Ghép thông tin voucher vào description để lưu vết đầy đủ & hiển thị hóa đơn rõ ràng
+    let finalDescription = dto.description || '';
+    if (discountAmount > 0) {
+      const voucherLabel = dto.voucherCode ? `Mã ${dto.voucherCode}` : 'Mã giảm giá';
+      finalDescription += `\n[Khuyến mãi]: ${voucherLabel} (-${discountAmount}đ do JobFlash tài trợ) | [Giá gốc]: ${totalWage}đ | [Khách thanh toán]: ${customerPayAmount}đ`;
+    }
 
     const job = await this.prisma.$transaction(async (tx) => {
       if (isJobFlashWallet) {
         const reqWallet = await tx.userWallet.findUnique({ where: { userId: requesterId } });
         const avail = Number(reqWallet?.depositBalance || 0);
-        if (avail < totalWage) {
+        if (avail < customerPayAmount) {
           throw new BadRequestException(
-            `Số dư Ví JobFlash (${avail.toLocaleString('vi-VN')}đ) không đủ để tạm giữ ${totalWage.toLocaleString('vi-VN')}đ. Vui lòng nạp thêm hoặc chọn Tiền mặt.`,
+            `Số dư Ví JobFlash (${avail.toLocaleString('vi-VN')}đ) không đủ để tạm giữ ${customerPayAmount.toLocaleString('vi-VN')}đ. Vui lòng nạp thêm hoặc chọn Tiền mặt.`,
           );
         }
         await tx.userWallet.update({
           where: { userId: requesterId },
-          data: { depositBalance: { decrement: totalWage } },
+          data: { depositBalance: { decrement: customerPayAmount } },
         });
       }
 
@@ -66,7 +78,7 @@ export class JobsService {
           requesterId,
           title: dto.title,
           category: dto.category,
-          description: dto.description,
+          description: finalDescription,
           paymentMethod: dto.paymentMethod || 'CASH',
           workersNeeded: dto.workersNeeded,
           wageType: dto.wageType,
@@ -85,27 +97,100 @@ export class JobsService {
       });
     });
 
-    // Tìm các thợ đang Online phù hợp và bắn thông báo Realtime qua Socket.io
-    let eligibleWorkers: any[] = [];
+    // Bắn thông báo realtime tới Web Admin để lưu và hiển thị hóa đơn mới tức thì
     try {
-      const nearestWorkers = await this.findNearestWorkers(dto.latitude, dto.longitude, 15, dto.category);
-      const preferredOnlineCount = nearestWorkers.filter(
-        (nw) =>
-          nw.id !== requesterId &&
-          Array.isArray(nw.preferredCategories) &&
-          nw.preferredCategories.includes(dto.category),
-      ).length;
-
-      eligibleWorkers = nearestWorkers.filter((w) => {
-        if (w.id === requesterId) return false;
-        const cats: string[] = Array.isArray(w.preferredCategories) ? w.preferredCategories : [];
-        if (cats.includes(dto.category)) return true;
-        // Nếu là việc phổ thông và ít thợ đúng nghề đang online -> mở rộng cho thợ khác
-        if (GENERAL_NO_SKILL_CATEGORIES.includes(dto.category)) {
-          return preferredOnlineCount < 3;
-        }
-        return false;
+      const dateStr = job.createdAt.toISOString().slice(0, 10);
+      const hours = job.createdAt.getHours().toString().padStart(2, '0');
+      const mins = job.createdAt.getMinutes().toString().padStart(2, '0');
+      const categoryDisplayName: Record<string, string> = {
+        'van-chuyen': 'Vận chuyển',
+        'sua-chua': 'Sửa chữa & Cứu hộ',
+        've-sinh-don-dep': 'Vệ sinh dọn dẹp',
+        'viec-nang': 'Bốc vác & Việc nặng',
+        'phuc-vu': 'Phục vụ sự kiện',
+        'cham-soc': 'Chăm sóc',
+        'chuyen-mon': 'Chuyên môn',
+        'khac': 'Việc khác',
+      };
+      this.realtimeGateway.notifyOrderCreated({
+        id: `#JF-${job.id.replace(/[^a-zA-Z0-9]/g, '').slice(-8).toUpperCase()}`,
+        rawId: job.id,
+        title: job.title,
+        category: categoryDisplayName[job.category] || job.category,
+        customerId: job.requesterId,
+        customerName: job.requester?.fullName || 'Khách hàng',
+        customerPhone: job.requester?.phone || '',
+        customerAvatar: job.requester?.avatarUrl || '',
+        workersNeeded: job.workersNeeded,
+        workersAccepted: 0,
+        address: job.address,
+        scheduledTime: `${hours}:${mins}, ${dateStr.split('-').reverse().join('/')}`,
+        dateStr,
+        totalWage: Number(job.totalWage),
+        wagePerWorker: Number(job.wagePerWorker),
+        originalPrice: Number(job.totalWage),
+        discountAmount: discountAmount,
+        voucherCode: dto.voucherCode || '',
+        customerPaid: customerPayAmount,
+        paymentMethod: (() => {
+          const raw = String(job.paymentMethod || '').toUpperCase().trim();
+          if (raw === 'CASH' || raw === 'TIỀN MẶT' || raw === 'TIEN_MAT') return 'TIỀN MẶT';
+          if (raw === 'WALLET' || raw.includes('JOBFLASH')) return 'VÍ JOBFLASH';
+          if (
+            raw === 'CARD' ||
+            raw === 'CREDIT_CARD' ||
+            raw === 'ATM_NAPAS' ||
+            raw === 'E_WALLET' ||
+            raw.includes('THẺ') ||
+            raw.includes('CARD') ||
+            raw.includes('MOMO') ||
+            raw.includes('ZALO') ||
+            raw.includes('VNPAY') ||
+            raw.includes('VISA') ||
+            raw.includes('MASTER')
+          ) {
+            return 'THẺ / VÍ LIÊN KẾT';
+          }
+          return raw || 'TIỀN MẶT';
+        })(),
+        status: JobStatus.FINDING_WORKERS,
+        createdAt: job.createdAt.toISOString(),
       });
+      this.realtimeGateway.notifyOrdersUpdated();
+    } catch (err) {
+      console.warn('[JobsService] Lỗi thông báo realtime hóa đơn mới tới Admin:', err);
+    }
+
+    // Tìm các thợ đang Online phù hợp: bắt đầu từ 5km, nếu chưa có thợ tự động mở rộng ra xa dần (5 -> 10 -> 20 -> 35 -> 60 km)
+    let eligibleWorkers: any[] = [];
+    let matchedRadiusKm = 5;
+    try {
+      const radiusStepsKm = [5, 10, 20, 35, 60];
+      for (const rKm of radiusStepsKm) {
+        matchedRadiusKm = rKm;
+        const nearestWorkers = await this.findNearestWorkers(dto.latitude, dto.longitude, rKm, dto.category);
+        const preferredOnlineCount = nearestWorkers.filter(
+          (nw) =>
+            nw.id !== requesterId &&
+            Array.isArray(nw.preferredCategories) &&
+            nw.preferredCategories.includes(dto.category),
+        ).length;
+
+        eligibleWorkers = nearestWorkers.filter((w) => {
+          if (w.id === requesterId) return false;
+          const cats: string[] = Array.isArray(w.preferredCategories) ? w.preferredCategories : [];
+          if (cats.includes(dto.category)) return true;
+          // Nếu là việc phổ thông và ít thợ đúng nghề đang online -> mở rộng cho thợ khác
+          if (GENERAL_NO_SKILL_CATEGORIES.includes(dto.category)) {
+            return preferredOnlineCount < 3;
+          }
+          return false;
+        });
+
+        if (eligibleWorkers.length > 0) {
+          break;
+        }
+      }
 
       if (eligibleWorkers.length > 0) {
         this.realtimeGateway.notifyNearestWorkers(job, eligibleWorkers);
@@ -118,6 +203,7 @@ export class JobsService {
     return {
       ...job,
       matchedWorkersCount: eligibleWorkers.length,
+      matchedRadiusKm,
     };
   }
 
@@ -177,7 +263,7 @@ export class JobsService {
   // 2b. Lấy danh sách việc đang tìm thợ cho Thợ:
   // - Luôn ưu tiên 100% các đơn thuộc ngành nghề thợ đã chọn lúc đăng ký
   // - Có thể hiện thêm việc phổ thông không cần chuyên môn; giảm tần suất khi nhiều thợ online, hiện đầy đủ khi ít thợ
-  async getAvailableJobsForWorker(workerId: string, lat?: number, lng?: number, radiusKm: number = 15) {
+  async getAvailableJobsForWorker(workerId: string, lat?: number, lng?: number, radiusKm: number = 50) {
     const [profile, onlineWorkersCount, openJobs] = await Promise.all([
       this.prisma.workerProfile.findUnique({
         where: { userId: workerId },
@@ -383,17 +469,30 @@ export class JobsService {
 
     await this.prisma.$transaction(async (tx) => {
       if (isJobFlashWallet) {
+        const paidMatch = job.description?.match(/\[Khách thanh toán\]:\s*(\d+)đ/);
+        const refundAmount = paidMatch ? parseInt(paidMatch[1], 10) : Number(job.totalWage);
         await tx.userWallet.upsert({
           where: { userId: requesterId },
-          create: { userId: requesterId, depositBalance: Number(job.totalWage) },
-          update: { depositBalance: { increment: Number(job.totalWage) } },
+          create: { userId: requesterId, depositBalance: refundAmount },
+          update: { depositBalance: { increment: refundAmount } },
         });
       }
-      await tx.debtLog.deleteMany({ where: { jobId } });
-      await tx.job.delete({ where: { id: jobId } });
+      await tx.jobAssignment.updateMany({
+        where: { jobId, status: { not: AssignmentStatus.COMPLETED } },
+        data: { status: AssignmentStatus.CANCELLED },
+      });
+      await tx.job.update({
+        where: { id: jobId },
+        data: {
+          status: JobStatus.CANCELLED,
+          description: job.description
+            ? `${job.description}\n[Lý do hủy]: Khách hàng đã hủy yêu cầu tìm thợ`
+            : '[Lý do hủy]: Khách hàng đã hủy yêu cầu tìm thợ',
+        },
+      });
     });
-    this.realtimeGateway.notifyJobCancelled(jobId);
-    return { success: true, deletedJobId: jobId };
+    this.realtimeGateway.notifyJobCancelled(jobId, 'Khách hàng đã hủy yêu cầu tìm thợ');
+    return { success: true, cancelledJobId: jobId };
   }
 
   // 2f. Thợ hủy nhận đơn (Bắt buộc phải có lý do)
@@ -469,6 +568,13 @@ export class JobsService {
       if (!worker || worker.status === UserStatus.BANNED) {
         throw new ForbiddenException(
           'Tài khoản của bạn đã bị khóa. Vui lòng liên hệ hỗ trợ.',
+        );
+      }
+
+      const workerDeposit = Number(worker.wallet?.depositBalance || 0);
+      if (workerDeposit < 50000) {
+        throw new BadRequestException(
+          'Số dư Ví JobFlash hiện tại dưới 50.000 đ. Vui lòng giữ tối thiểu 50.000 đ trong ví để nhận đơn.',
         );
       }
 
@@ -588,7 +694,7 @@ export class JobsService {
       data: {
         status,
         ...(pickupImageUrl ? { pickupImageUrl } : {}),
-        ...(status === AssignmentStatus.IN_PROGRESS && !assignment.startedAt
+        ...((status === AssignmentStatus.IN_PROGRESS || status === AssignmentStatus.ARRIVED) && !assignment.startedAt
           ? { startedAt: new Date() }
           : {}),
       },
@@ -599,6 +705,7 @@ export class JobsService {
       assignmentId,
       workerId,
       status,
+      startedAt: updated.startedAt ? updated.startedAt.toISOString() : new Date().toISOString(),
       ...(pickupImageUrl ? { pickupImageUrl } : {}),
     });
 
@@ -685,10 +792,10 @@ export class JobsService {
           where: { userId: assignment.workerId },
           create: {
             userId: assignment.workerId,
-            earningsBalance: netEarnings,
+            depositBalance: netEarnings,
           },
           update: {
-            earningsBalance: { increment: netEarnings },
+            depositBalance: { increment: netEarnings },
           },
         });
 
@@ -741,6 +848,23 @@ export class JobsService {
           debtDueDate: dueDate,
         },
       });
+
+      // Nếu đơn tiền mặt có áp mã giảm giá: Khách trả (tiền gốc - giảm giá)
+      // Hệ thống JobFlash tài trợ bù 100% phần giảm giá này vào số dư ví của thợ, đảm bảo thợ nhận đủ giá gốc ban đầu
+      const discountMatch = assignment.job.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
+      const discountAmount = discountMatch ? parseInt(discountMatch[1], 10) : 0;
+      if (discountAmount > 0) {
+        await tx.userWallet.upsert({
+          where: { userId: assignment.workerId },
+          create: {
+            userId: assignment.workerId,
+            depositBalance: discountAmount,
+          },
+          update: {
+            depositBalance: { increment: discountAmount },
+          },
+        });
+      }
 
       // Phí 10% được hệ thống ghi nhận vào lịch sử và tự động khấu trừ khi rút tiền / quyết toán
       const isLocked = false;

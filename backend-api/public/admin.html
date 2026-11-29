@@ -3,82 +3,310 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>JobFlash Admin Dashboard</title>
+  <title>JobFlash Admin Dashboard • Realtime</title>
+  <script src="/socket.io/socket.io.js"></script>
   <style>
-    body { font-family: system-ui, -apple-system, sans-serif; background: #0f172a; color: #f8fafc; margin: 0; padding: 24px; }
-    .wrap { max-width: 1120px; margin: 0 auto; }
-    h1 { font-size: 24px; margin-bottom: 16px; display: flex; align-items: center; gap: 10px; }
-    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 12px; margin-bottom: 24px; }
-    .card { background: #1e293b; border: 1px solid #334155; border-radius: 14px; padding: 16px; }
+    * { box-sizing: border-box; }
+    body { font-family: system-ui, -apple-system, sans-serif; background: #0b1120; color: #f8fafc; margin: 0; padding: 20px; }
+    .wrap { max-width: 1280px; margin: 0 auto; }
+    .topbar { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 12px; margin-bottom: 18px; }
+    h1 { font-size: 22px; margin: 0; display: flex; align-items: center; gap: 10px; }
+    .live-badge { display: inline-flex; align-items: center; gap: 6px; padding: 6px 12px; border-radius: 999px; font-size: 12px; font-weight: 700; background: #1e293b; border: 1px solid #334155; }
+    .live-dot { width: 8px; height: 8px; border-radius: 50%; background: #ef4444; }
+    .live-badge.ok .live-dot { background: #22c55e; box-shadow: 0 0 8px #22c55e; }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(175px, 1fr)); gap: 12px; margin-bottom: 18px; }
+    .card { background: #162033; border: 1px solid #26354d; border-radius: 14px; padding: 14px 16px; }
+    .stat-label { font-size: 12px; color: #94a3b8; font-weight: 600; }
     .stat-val { font-size: 24px; font-weight: 800; color: #38bdf8; margin-top: 6px; }
-    .tabs { display: flex; gap: 10px; margin-bottom: 16px; }
-    .tab { padding: 10px 16px; border-radius: 10px; background: #1e293b; border: 1px solid #334155; color: #cbd5e1; cursor: pointer; font-weight: 700; }
+    .tabs { display: flex; flex-wrap: wrap; gap: 8px; margin-bottom: 14px; }
+    .tab { padding: 9px 15px; border-radius: 10px; background: #162033; border: 1px solid #26354d; color: #cbd5e1; cursor: pointer; font-weight: 700; font-size: 13px; }
     .tab.active { background: #2563eb; color: #fff; border-color: #2563eb; }
-    table { width: 100%; border-collapse: collapse; margin-top: 10px; }
-    th, td { text-align: left; padding: 10px; border-bottom: 1px solid #334155; font-size: 13px; }
-    .btn { padding: 6px 12px; border-radius: 8px; border: none; cursor: pointer; font-weight: 700; font-size: 12px; }
+    .toolbar { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; justify-content: space-between; margin-bottom: 12px; }
+    .filters { display: flex; flex-wrap: wrap; gap: 6px; }
+    .pill { padding: 6px 12px; border-radius: 999px; background: #0f172a; border: 1px solid #334155; color: #94a3b8; font-size: 12px; font-weight: 700; cursor: pointer; }
+    .pill.active { background: #0ea5e9; color: #fff; border-color: #0ea5e9; }
+    .table-wrap { overflow-x: auto; }
+    table { width: 100%; border-collapse: collapse; margin-top: 6px; min-width: 760px; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid #26354d; font-size: 13px; vertical-align: top; }
+    th { color: #94a3b8; font-weight: 700; font-size: 12px; text-transform: uppercase; }
+    .badge { display: inline-block; padding: 3px 8px; border-radius: 999px; font-size: 11px; font-weight: 700; }
+    .b-green { background: rgba(22,163,74,0.2); color: #4ade80; }
+    .b-amber { background: rgba(245,158,11,0.2); color: #fbbf24; }
+    .b-red { background: rgba(220,38,38,0.2); color: #f87171; }
+    .b-blue { background: rgba(37,99,235,0.22); color: #60a5fa; }
+    .b-gray { background: rgba(148,163,184,0.18); color: #cbd5e1; }
+    .btn { padding: 6px 10px; border-radius: 8px; border: none; cursor: pointer; font-weight: 700; font-size: 12px; margin: 2px 2px 2px 0; }
     .btn-ok { background: #16a34a; color: #fff; }
     .btn-no { background: #dc2626; color: #fff; }
     .btn-blue { background: #2563eb; color: #fff; }
-    img.thumb { width: 56px; height: 38px; object-fit: cover; border-radius: 6px; margin-right: 4px; border: 1px solid #475569; }
-    input, select { background: #0f172a; color: #fff; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    .btn-warn { background: #d97706; color: #fff; }
+    .btn-gray { background: #334155; color: #e2e8f0; }
+    img.thumb { width: 54px; height: 38px; object-fit: cover; border-radius: 6px; margin-right: 4px; border: 1px solid #475569; }
+    input, select { background: #0b1120; color: #fff; border: 1px solid #334155; border-radius: 8px; padding: 8px 10px; font-size: 13px; }
+    .muted { color: #94a3b8; font-size: 12px; }
+    .event-bar { margin-bottom: 14px; padding: 8px 12px; border-radius: 10px; background: #0f172a; border: 1px solid #26354d; font-size: 12px; color: #94a3b8; display: flex; justify-content: space-between; align-items: center; }
   </style>
 </head>
 <body>
   <div class="wrap">
-    <h1>⚡ JobFlash Admin Dashboard</h1>
-    <div class="grid" id="stats"></div>
-    <div class="tabs">
-      <button class="tab active" onclick="showTab('kyc', this)">Duyệt eKYC Thợ</button>
-      <button class="tab" onclick="showTab('tickets', this)">Hỗ trợ & Khiếu nại</button>
-      <button class="tab" onclick="showTab('vouchers', this)">Mã giảm giá (Voucher)</button>
+    <div class="topbar">
+      <h1>⚡ JobFlash Admin Dashboard</h1>
+      <div style="display:flex;gap:8px;align-items:center;">
+        <div id="liveBadge" class="live-badge"><span class="live-dot"></span><span id="liveText">Đang kết nối...</span></div>
+        <button class="btn btn-gray" onclick="refreshAll()">Làm mới</button>
+      </div>
     </div>
+
+    <div class="event-bar">
+      <span id="lastEvent">Chờ sự kiện realtime từ App...</span>
+      <span id="lastSync" class="muted"></span>
+    </div>
+
+    <div class="grid" id="stats"></div>
+
+    <div class="tabs">
+      <button class="tab active" onclick="showTab('orders', this)">Đơn hàng Live</button>
+      <button class="tab" onclick="showTab('users', this)">Người dùng &amp; Thợ</button>
+      <button class="tab" onclick="showTab('kyc', this)">Duyệt eKYC Thợ</button>
+      <button class="tab" onclick="showTab('transactions', this)">Ví &amp; Giao dịch</button>
+      <button class="tab" onclick="showTab('tickets', this)">Hỗ trợ &amp; Khiếu nại</button>
+      <button class="tab" onclick="showTab('vouchers', this)">Voucher</button>
+    </div>
+
     <div class="card" id="panel">Đang tải...</div>
   </div>
+
+  <!-- Modal Chi tiết tài khoản (Đơn đã thuê & Ca đã làm thật từ DB) -->
+  <div id="userModal" style="display:none;position:fixed;inset:0;background:rgba(2,6,23,0.75);z-index:50;align-items:center;justify-content:center;padding:16px;">
+    <div class="card" style="width:100%;max-width:760px;max-height:85vh;overflow-y:auto;">
+      <div style="display:flex;justify-content:space-between;align-items:center;margin-bottom:12px;">
+        <h3 id="userModalTitle" style="margin:0;">Chi tiết tài khoản</h3>
+        <button class="btn btn-gray" onclick="closeUserModal()">Đóng</button>
+      </div>
+      <div id="userModalBody"></div>
+    </div>
+  </div>
+
   <script>
     const API = '/api/v1/admin';
-    let currentTab = 'kyc';
+    let currentTab = 'orders';
+    let orderFilter = 'ALL';
+    let userFilter = 'ALL';
+    let searchKeyword = '';
+    let refreshTimer = null;
+    let cachedUsers = [];
+
+    function esc(s) {
+      return String(s ?? '').replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+    }
+    function fmtMoney(n) {
+      return Number(n || 0).toLocaleString('vi-VN') + 'đ';
+    }
+    function fmtTime(d) {
+      return d ? new Date(d).toLocaleString('vi-VN') : '';
+    }
+    function statusBadge(st) {
+      const map = {
+        ACTIVE: ['b-green', 'ACTIVE'],
+        COMPLETED: ['b-green', 'COMPLETED'],
+        PAID: ['b-green', 'PAID'],
+        RESOLVED: ['b-green', 'RESOLVED'],
+        FINDING_WORKERS: ['b-amber', 'ĐANG TÌM THỢ'],
+        ONDUTY: ['b-blue', 'ĐANG THỰC HIỆN'],
+        ASSIGNED: ['b-blue', 'ĐÃ NHẬN'],
+        ON_THE_WAY: ['b-blue', 'ĐANG DI CHUYỂN'],
+        ARRIVED: ['b-blue', 'ĐÃ TỚI NƠI'],
+        IN_PROGRESS: ['b-blue', 'ĐANG LÀM'],
+        PENDING_KYC: ['b-amber', 'CHỜ DUYỆT KYC'],
+        OPEN: ['b-amber', 'OPEN'],
+        UNPAID: ['b-amber', 'CHƯA NỘP'],
+        DEBT_LOCKED: ['b-red', 'KHÓA CÔNG NỢ'],
+        BANNED: ['b-red', 'ĐÃ KHÓA'],
+        CANCELLED: ['b-red', 'ĐÃ HỦY'],
+      };
+      const [cls, label] = map[st] || ['b-gray', st || '-'];
+      return `<span class="badge ${cls}">${esc(label)}</span>`;
+    }
+
     async function loadStats() {
       const s = await fetch(API + '/stats').then(r => r.json());
       document.getElementById('stats').innerHTML = `
-        <div class="card"><div>Người dùng</div><div class="stat-val">${s.totalUsers}</div></div>
-        <div class="card"><div>Đơn đang chạy</div><div class="stat-val">${s.activeJobs}</div></div>
-        <div class="card"><div>Đơn hoàn thành</div><div class="stat-val">${s.completedJobs}</div></div>
-        <div class="card"><div>Chờ duyệt eKYC</div><div class="stat-val">${s.pendingKyc}</div></div>
-        <div class="card"><div>Ticket mở</div><div class="stat-val">${s.openTickets}</div></div>
-        <div class="card"><div>Tổng hoa hồng</div><div class="stat-val">${Number(s.totalCommissions).toLocaleString('vi-VN')}đ</div></div>
+        <div class="card"><div class="stat-label">Tổng người dùng</div><div class="stat-val">${s.totalUsers ?? 0}</div></div>
+        <div class="card"><div class="stat-label">Đơn đang chạy</div><div class="stat-val">${s.activeJobs ?? 0}</div></div>
+        <div class="card"><div class="stat-label">Đơn hoàn thành</div><div class="stat-val">${s.completedJobs ?? 0}</div></div>
+        <div class="card"><div class="stat-label">Chờ duyệt eKYC</div><div class="stat-val">${s.pendingKyc ?? 0}</div></div>
+        <div class="card"><div class="stat-label">Ticket mở</div><div class="stat-val">${s.openTickets ?? 0}</div></div>
+        <div class="card"><div class="stat-label">Tổng phí 10%</div><div class="stat-val">${fmtMoney(s.totalCommissions)}</div></div>
       `;
+      document.getElementById('lastSync').textContent = 'Cập nhật: ' + new Date().toLocaleTimeString('vi-VN');
     }
+
     function showTab(tab, el) {
       currentTab = tab;
+      searchKeyword = '';
       document.querySelectorAll('.tab').forEach(b => b.classList.remove('active'));
       if (el) el.classList.add('active');
       loadTab();
     }
+
+    function setSearch(val) {
+      searchKeyword = (val || '').trim().toLowerCase();
+      loadTab();
+    }
+
     async function loadTab() {
       const p = document.getElementById('panel');
-      if (currentTab === 'kyc') {
+
+      if (currentTab === 'orders') {
+        const list = await fetch(API + '/orders').then(r => r.json());
+        const filtered = (Array.isArray(list) ? list : []).filter(j => {
+          if (orderFilter !== 'ALL' && j.status !== orderFilter) return false;
+          if (searchKeyword) {
+            const hay = `${j.title} ${j.address} ${j.requester?.fullName || ''} ${j.requester?.phone || ''}`.toLowerCase();
+            if (!hay.includes(searchKeyword)) return false;
+          }
+          return true;
+        });
+
+        p.innerHTML = `
+          <div class="toolbar">
+            <div class="filters">
+              ${['ALL','FINDING_WORKERS','ONDUTY','COMPLETED','CANCELLED'].map(k =>
+                `<button class="pill ${orderFilter===k?'active':''}" onclick="orderFilter='${k}';loadTab()">${k==='ALL'?'Tất cả':k}</button>`
+              ).join('')}
+            </div>
+            <input placeholder="Tìm tên đơn, địa chỉ, SĐT..." value="${esc(searchKeyword)}" onchange="setSearch(this.value)" />
+          </div>
+          <div class="table-wrap"><table>
+            <tr><th>Đơn hàng</th><th>Người thuê</th><th>Thợ &amp; Tiến độ</th><th>Thanh toán</th><th>Trạng thái</th><th>Can thiệp</th></tr>
+            ${filtered.map(j => {
+              const assigns = Array.isArray(j.assignments) ? j.assignments : [];
+              const assignHtml = assigns.length === 0
+                ? '<span class="muted">Chưa có thợ nhận</span>'
+                : assigns.map(a => `
+                    <div style="margin-bottom:4px;">
+                      <b>${esc(a.worker?.fullName || '')}</b> (${esc(a.worker?.phone || '')}) ${statusBadge(a.status)}
+                      ${a.proofImageUrl ? `<a href="${esc(a.proofImageUrl)}" target="_blank" class="muted">[Ảnh Xong]</a>` : ''}
+                    </div>`).join('');
+              const canCancel = j.status === 'FINDING_WORKERS' || j.status === 'ONDUTY';
+              return `<tr>
+                <td><b>${esc(j.title)}</b><div class="muted">${esc(j.address)}</div><div class="muted">${fmtTime(j.createdAt)}</div></td>
+                <td><b>${esc(j.requester?.fullName || '')}</b><div class="muted">${esc(j.requester?.phone || '')}</div></td>
+                <td>${assignHtml}</td>
+                <td><b>${fmtMoney(j.totalWage)}</b><div class="muted">${esc(j.paymentMethod)} • ${j.workersNeeded} thợ</div></td>
+                <td>${statusBadge(j.status)}</td>
+                <td>${canCancel ? `<button class="btn btn-no" onclick="forceCancel('${j.id}')">Hủy &amp; Hoàn tiền</button>` : '<span class="muted">-</span>'}</td>
+              </tr>`;
+            }).join('')}
+          </table></div>`;
+      } else if (currentTab === 'users') {
+        const list = await fetch(API + '/users').then(r => r.json());
+        cachedUsers = Array.isArray(list) ? list : [];
+        const filtered = cachedUsers.filter(u => {
+          if (userFilter === 'ONLINE' && !u.workerProfile?.isOnline) return false;
+          if (userFilter !== 'ALL' && userFilter !== 'ONLINE' && u.status !== userFilter) return false;
+          if (searchKeyword) {
+            const hay = `${u.fullName} ${u.phone} ${u.activeRole}`.toLowerCase();
+            if (!hay.includes(searchKeyword)) return false;
+          }
+          return true;
+        });
+
+        p.innerHTML = `
+          <div class="toolbar">
+            <div class="filters">
+              ${[
+                ['ALL','Tất cả'],
+                ['ONLINE','Thợ đang Online'],
+                ['ACTIVE','ACTIVE'],
+                ['PENDING_KYC','PENDING_KYC'],
+                ['DEBT_LOCKED','DEBT_LOCKED'],
+                ['BANNED','BANNED']
+              ].map(([k, lbl]) =>
+                `<button class="pill ${userFilter===k?'active':''}" onclick="userFilter='${k}';loadTab()">${lbl}</button>`
+              ).join('')}
+            </div>
+            <input placeholder="Tìm tên, SĐT..." value="${esc(searchKeyword)}" onchange="setSearch(this.value)" />
+          </div>
+          <div class="table-wrap"><table>
+            <tr><th>Người dùng</th><th>Vai trò &amp; Online</th><th>Ví &amp; Công nợ</th><th>Trạng thái</th><th>Quản lý</th></tr>
+            ${filtered.map(u => {
+              const w = u.wallet || {};
+              const wp = u.workerProfile;
+              const onlineBadge = wp
+                ? (wp.isOnline ? '<span class="badge b-green">🟢 Online</span>' : '<span class="badge b-gray">⚫ Offline</span>')
+                : '<span class="muted">Chưa mở thợ</span>';
+              return `<tr>
+                <td><b>${esc(u.fullName)}</b><div class="muted">${esc(u.phone)}</div><div class="muted">${esc(u.address || '')}</div></td>
+                <td><span class="badge b-blue">${esc(u.activeRole)}</span> ${onlineBadge}${wp ? `<div class="muted">⭐ ${wp.ratingAvg ?? 5} • ${wp.totalCompletedJobs ?? 0} ca</div>` : ''}</td>
+                <td>
+                  <div>Ví khả dụng: <b>${fmtMoney(w.depositBalance)}</b></div>
+                  <div class="muted">Công nợ 10%: <b style="color:#fbbf24">${fmtMoney(w.debtBalance)}</b></div>
+                </td>
+                <td>${statusBadge(u.status)}</td>
+                <td>
+                  <button class="btn btn-blue" onclick="openUserDetail('${u.id}')">Chi tiết</button>
+                  ${u.status !== 'ACTIVE'
+                    ? `<button class="btn btn-ok" onclick="setUserStatus('${u.id}','ACTIVE')">Mở khóa / Kích hoạt</button>`
+                    : `<button class="btn btn-no" onclick="setUserStatus('${u.id}','BANNED')">Khóa tài khoản</button>`}
+                  ${wp ? `<button class="btn btn-warn" onclick="toggleWorkerOnline('${u.id}', ${!wp.isOnline})">${wp.isOnline ? 'Ép Offline' : 'Bật Online'}</button>` : ''}
+                </td>
+              </tr>`;
+            }).join('')}
+          </table></div>`;
+      } else if (currentTab === 'kyc') {
         const list = await fetch(API + '/kyc').then(r => r.json());
-        p.innerHTML = `<h3>Hồ sơ eKYC Thợ</h3><table><tr><th>Thợ</th><th>CCCD / Giấy tờ</th><th>Trạng thái</th><th>Thao tác</th></tr>` +
-          list.map(w => `<tr>
-            <td><b>${w.user?.fullName || ''}</b><br/>${w.user?.phone || ''}</td>
-            <td>${w.idCardFrontUrl ? `<a href="${w.idCardFrontUrl}" target="_blank"><img class="thumb" src="${w.idCardFrontUrl}"/></a>` : ''}
-                ${w.idCardBackUrl ? `<a href="${w.idCardBackUrl}" target="_blank"><img class="thumb" src="${w.idCardBackUrl}"/></a>` : ''}</td>
-            <td>${w.user?.status || 'ACTIVE'}</td>
+        p.innerHTML = `<h3>Hồ sơ eKYC Thợ</h3><div class="table-wrap"><table>
+          <tr><th>Thợ</th><th>CCCD / Chân dung / Bằng lái</th><th>Trạng thái</th><th>Thao tác</th></tr>
+          ${(Array.isArray(list) ? list : []).map(w => `<tr>
+            <td><b>${esc(w.user?.fullName || '')}</b><div class="muted">${esc(w.user?.phone || '')}</div></td>
+            <td>
+              ${w.idCardFrontUrl ? `<a href="${esc(w.idCardFrontUrl)}" target="_blank"><img class="thumb" src="${esc(w.idCardFrontUrl)}"/></a>` : ''}
+              ${w.idCardBackUrl ? `<a href="${esc(w.idCardBackUrl)}" target="_blank"><img class="thumb" src="${esc(w.idCardBackUrl)}"/></a>` : ''}
+              ${w.portraitUrl ? `<a href="${esc(w.portraitUrl)}" target="_blank"><img class="thumb" src="${esc(w.portraitUrl)}"/></a>` : ''}
+              ${w.driverLicenseFrontUrl ? `<a href="${esc(w.driverLicenseFrontUrl)}" target="_blank"><img class="thumb" src="${esc(w.driverLicenseFrontUrl)}"/></a>` : ''}
+            </td>
+            <td>${statusBadge(w.user?.status || 'ACTIVE')}</td>
             <td>
               <button class="btn btn-ok" onclick="reviewKyc('${w.userId}','VERIFIED')">Duyệt</button>
               <button class="btn btn-no" onclick="reviewKyc('${w.userId}','REJECTED')">Từ chối</button>
             </td>
-          </tr>`).join('') + `</table>`;
+          </tr>`).join('')}
+        </table></div>`;
+      } else if (currentTab === 'transactions') {
+        const res = await fetch(API + '/transactions').then(r => r.json());
+        const logs = Array.isArray(res?.debtLogs) ? res.debtLogs : [];
+        const txs = Array.isArray(res?.walletTransactions) ? res.walletTransactions : [];
+        p.innerHTML = `
+          <h3>Giao dịch Ví &amp; Công nợ 10%</h3>
+          <div class="table-wrap"><table>
+            <tr><th>Thời gian</th><th>Tài khoản</th><th>Loại / Đơn hàng</th><th>Số tiền</th><th>Trạng thái</th></tr>
+            ${txs.map(t => `<tr>
+              <td class="muted">${fmtTime(t.createdAt)}</td>
+              <td><b>${esc(t.user?.fullName || '')}</b><div class="muted">${esc(t.user?.phone || '')}</div></td>
+              <td><b>${esc(t.type)}</b><div class="muted">${esc(t.description || '')}</div></td>
+              <td><b>${fmtMoney(t.amount)}</b></td>
+              <td>${statusBadge(t.status)}</td>
+            </tr>`).join('')}
+            ${logs.map(l => `<tr>
+              <td class="muted">${fmtTime(l.createdAt)}</td>
+              <td><b>${esc(l.user?.fullName || '')}</b><div class="muted">${esc(l.user?.phone || '')}</div></td>
+              <td><b>Phí 10% • ${esc(l.job?.title || 'Đơn hàng')}</b><div class="muted">${esc(l.paymentMethod)} (Lương: ${fmtMoney(l.jobTotalWage)})</div></td>
+              <td><b>${fmtMoney(l.commissionAmount)}</b></td>
+              <td>${statusBadge(l.status)}</td>
+            </tr>`).join('')}
+          </table></div>`;
       } else if (currentTab === 'tickets') {
         const list = await fetch(API + '/tickets').then(r => r.json());
-        p.innerHTML = `<h3>Yêu cầu Hỗ trợ</h3><table><tr><th>Người gửi</th><th>Nội dung</th><th>Trạng thái</th><th>Xử lý</th></tr>` +
-          list.map(t => `<tr>
-            <td><b>${t.user?.fullName || ''}</b><br/>${t.user?.phone || ''}</td>
-            <td><b>${t.subject}</b><br/>${t.message}</td>
-            <td>${t.status}</td>
-            <td><button class="btn btn-ok" onclick="resolveTicket('${t.id}')">Đã xử lý</button></td>
-          </tr>`).join('') + `</table>`;
+        p.innerHTML = `<h3>Yêu cầu Hỗ trợ</h3><div class="table-wrap"><table>
+          <tr><th>Người gửi</th><th>Nội dung</th><th>Trạng thái</th><th>Xử lý</th></tr>
+          ${(Array.isArray(list) ? list : []).map(t => `<tr>
+            <td><b>${esc(t.user?.fullName || '')}</b><div class="muted">${esc(t.user?.phone || '')}</div><div class="muted">${fmtTime(t.createdAt)}</div></td>
+            <td><b>${esc(t.subject)}</b><div>${esc(t.message)}</div>${t.adminNote ? `<div class="muted">Ghi chú: ${esc(t.adminNote)}</div>` : ''}</td>
+            <td>${statusBadge(t.status)}</td>
+            <td>${t.status !== 'RESOLVED' ? `<button class="btn btn-ok" onclick="resolveTicket('${t.id}')">Đã xử lý</button>` : '<span class="muted">Hoàn tất</span>'}</td>
+          </tr>`).join('')}
+        </table></div>`;
       } else {
         const list = await fetch(API + '/vouchers').then(r => r.json());
         p.innerHTML = `<h3>Quản lý Voucher</h3>
@@ -88,21 +316,90 @@
             <input id="vcVal" type="number" placeholder="Giá trị giảm (đ)" />
             <button class="btn btn-blue" onclick="createVoucher()">+ Tạo mã</button>
           </div>
-          <table><tr><th>Mã</th><th>Tên</th><th>Giảm</th><th>Lượt dùng</th><th>Trạng thái</th><th></th></tr>` +
-          list.map(v => `<tr>
-            <td><b>${v.code}</b></td><td>${v.title}</td><td>${v.discountValue.toLocaleString('vi-VN')}đ</td>
-            <td>${v.usedCount}/${v.maxUses}</td><td>${v.isActive ? 'Đang bật' : 'Đã tắt'}</td>
-            <td><button class="btn btn-blue" onclick="toggleVoucher('${v.id}')">Bật/Tắt</button></td>
-          </tr>`).join('') + `</table>`;
+          <div class="table-wrap"><table>
+            <tr><th>Mã</th><th>Tên</th><th>Giảm</th><th>Lượt dùng</th><th>Trạng thái</th><th></th></tr>
+            ${(Array.isArray(list) ? list : []).map(v => `<tr>
+              <td><b>${esc(v.code)}</b></td><td>${esc(v.title)}</td><td>${fmtMoney(v.discountValue)}</td>
+              <td>${v.usedCount}/${v.maxUses}</td><td>${v.isActive ? statusBadge('ACTIVE') : statusBadge('CANCELLED')}</td>
+              <td><button class="btn btn-blue" onclick="toggleVoucher('${v.id}')">Bật/Tắt</button></td>
+            </tr>`).join('')}
+          </table></div>`;
       }
+    }
+
+    function openUserDetail(userId) {
+      const u = cachedUsers.find(x => x.id === userId);
+      if (!u) return;
+      const w = u.wallet || {};
+      const wp = u.workerProfile;
+      const assigns = Array.isArray(u.assignments) ? u.assignments : [];
+      const created = Array.isArray(u.createdJobs) ? u.createdJobs : [];
+
+      document.getElementById('userModalTitle').textContent = `${u.fullName} (${u.phone})`;
+      document.getElementById('userModalBody').innerHTML = `
+        <div style="display:grid;grid-template-columns:repeat(auto-fit,minmax(160px,1fr));gap:10px;margin-bottom:14px;">
+          <div class="card"><div class="stat-label">Trạng thái</div><div style="margin-top:6px;">${statusBadge(u.status)}</div></div>
+          <div class="card"><div class="stat-label">Ví khả dụng</div><div style="font-size:16px;font-weight:800;margin-top:4px;">${fmtMoney(w.depositBalance)}</div></div>
+          <div class="card"><div class="stat-label">Công nợ 10%</div><div style="font-size:16px;font-weight:800;color:#fbbf24;margin-top:4px;">${fmtMoney(w.debtBalance)}</div></div>
+          <div class="card"><div class="stat-label">Điểm thợ</div><div style="font-size:16px;font-weight:800;margin-top:4px;">${wp ? `⭐ ${wp.ratingAvg ?? 5} (${wp.totalCompletedJobs ?? 0} ca)` : 'Chưa mở thợ'}</div></div>
+        </div>
+
+        <h4 style="margin:10px 0 6px;">Ca đã nhận làm (${assigns.length})</h4>
+        ${assigns.length === 0 ? '<div class="muted">Chưa nhận ca làm nào.</div>' : `
+          <div class="table-wrap"><table>
+            <tr><th>Công việc</th><th>Người thuê</th><th>Tiền công</th><th>Trạng thái</th><th>Đánh giá</th></tr>
+            ${assigns.map(a => `<tr>
+              <td><b>${esc(a.job?.title || '-')}</b><div class="muted">${esc(a.job?.address || '')}</div><div class="muted">${fmtTime(a.completedAt || a.createdAt)}</div></td>
+              <td>${esc(a.job?.requester?.fullName || '')}<div class="muted">${esc(a.job?.requester?.phone || '')}</div></td>
+              <td><b>${fmtMoney(a.job?.wagePerWorker)}</b></td>
+              <td>${statusBadge(a.status)}</td>
+              <td>${a.rating ? `⭐ ${a.rating}/5${a.ratingComment ? `<div class="muted">${esc(a.ratingComment)}</div>` : ''}` : '<span class="muted">Chưa đánh giá</span>'}</td>
+            </tr>`).join('')}
+          </table></div>
+        `}
+
+        <h4 style="margin:16px 0 6px;">Đơn đã đặt thuê (${created.length})</h4>
+        ${created.length === 0 ? '<div class="muted">Chưa đặt đơn thuê nào.</div>' : `
+          <div class="table-wrap"><table>
+            <tr><th>Công việc</th><th>Thợ nhận</th><th>Tổng tiền</th><th>Thanh toán</th><th>Trạng thái</th></tr>
+            ${created.map(j => `<tr>
+              <td><b>${esc(j.title)}</b><div class="muted">${esc(j.address || '')}</div><div class="muted">${fmtTime(j.createdAt)}</div></td>
+              <td>${(j.assignments || []).map(a => `${esc(a.worker?.fullName || '')}`).join(', ') || '<span class="muted">Chưa có</span>'}</td>
+              <td><b>${fmtMoney(j.totalWage)}</b></td>
+              <td>${esc(j.paymentMethod)}</td>
+              <td>${statusBadge(j.status)}</td>
+            </tr>`).join('')}
+          </table></div>
+        `}
+      `;
+      document.getElementById('userModal').style.display = 'flex';
+    }
+    function closeUserModal() {
+      document.getElementById('userModal').style.display = 'none';
     }
     async function reviewKyc(userId, status) {
       await fetch(API + '/kyc/' + userId, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status }) });
-      loadStats(); loadTab();
+      refreshAll();
+    }
+    async function setUserStatus(userId, status) {
+      const reason = status === 'BANNED' ? (prompt('Lý do khóa tài khoản:', 'Vi phạm quy định JobFlash') || 'Admin khóa tài khoản') : 'Admin mở khóa tài khoản';
+      await fetch(API + '/users/' + userId + '/status', { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status, reason }) });
+      refreshAll();
+    }
+    async function toggleWorkerOnline(userId, isOnline) {
+      await fetch(API + '/users/' + userId + '/worker-online', { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ isOnline }) });
+      refreshAll();
+    }
+    async function forceCancel(jobId) {
+      const reason = prompt('Nhập lý do Admin hủy đơn:', 'Admin can thiệp xử lý sự cố');
+      if (reason === null) return;
+      await fetch(API + '/orders/' + jobId + '/cancel', { method: 'POST', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ reason, refundFull: true }) });
+      refreshAll();
     }
     async function resolveTicket(id) {
-      await fetch(API + '/tickets/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status: 'RESOLVED' }) });
-      loadStats(); loadTab();
+      const adminNote = prompt('Ghi chú phản hồi (không bắt buộc):', 'Đã hỗ trợ xử lý');
+      await fetch(API + '/tickets/' + id, { method: 'PATCH', headers: {'Content-Type':'application/json'}, body: JSON.stringify({ status: 'RESOLVED', adminNote: adminNote || undefined }) });
+      refreshAll();
     }
     async function createVoucher() {
       await fetch(API + '/vouchers', {
@@ -120,7 +417,35 @@
       await fetch(API + '/vouchers/' + id + '/toggle', { method: 'PATCH' });
       loadTab();
     }
-    loadStats(); loadTab();
+    function refreshAll() {
+      loadStats();
+      loadTab();
+    }
+    function scheduleRealtimeRefresh(label) {
+      document.getElementById('lastEvent').textContent = '⚡ Realtime: ' + label + ' (' + new Date().toLocaleTimeString('vi-VN') + ')';
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(refreshAll, 300);
+    }
+
+    // Kết nối Socket.io Realtime với Backend
+    const socket = io();
+    socket.on('connect', () => {
+      socket.emit('admin:join');
+      document.getElementById('liveBadge').classList.add('ok');
+      document.getElementById('liveText').textContent = 'Live Realtime';
+    });
+    socket.on('disconnect', () => {
+      document.getElementById('liveBadge').classList.remove('ok');
+      document.getElementById('liveText').textContent = 'Mất kết nối';
+    });
+    socket.on('jobs:updated', (p) => scheduleRealtimeRefresh('Cập nhật đơn hàng ' + (p?.status || '')));
+    socket.on('workers:status_updated', (p) => scheduleRealtimeRefresh('Thợ đổi trạng thái ' + (p?.isOnline ? 'Online' : 'Offline')));
+    socket.on('users:updated', () => scheduleRealtimeRefresh('Cập nhật tài khoản người dùng'));
+    socket.on('kyc:updated', () => scheduleRealtimeRefresh('Cập nhật hồ sơ eKYC'));
+    socket.on('tickets:updated', () => scheduleRealtimeRefresh('Có cập nhật Ticket hỗ trợ'));
+    socket.on('wallet:updated', () => scheduleRealtimeRefresh('Có biến động Ví / Giao dịch'));
+
+    refreshAll();
   </script>
 </body>
 </html>

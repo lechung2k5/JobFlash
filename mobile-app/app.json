@@ -4,7 +4,7 @@
     "slug": "mobile-app",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/logo/logo.png",
+    "icon": "./assets/logo/logo_icon_new.png",
     "scheme": "mobileapp",
     "userInterfaceStyle": "automatic",
     "ios": {
@@ -18,13 +18,13 @@
       ],
       "adaptiveIcon": {
         "backgroundColor": "#f8fafc",
-        "foregroundImage": "./assets/logo/logo.png"
+        "foregroundImage": "./assets/logo/logo_icon_new.png"
       },
       "predictiveBackGestureEnabled": false
     },
     "web": {
       "output": "single",
-      "favicon": "./assets/logo/logo.png"
+      "favicon": "./assets/logo/logo_icon_new.png"
     },
     "plugins": [
       "expo-router",
@@ -32,7 +32,7 @@
         "expo-splash-screen",
         {
           "backgroundColor": "#f8fafc",
-          "image": "./assets/logo/logo.png",
+          "image": "./assets/logo/logo_icon_new.png",
           "imageWidth": 120
         }
       ],

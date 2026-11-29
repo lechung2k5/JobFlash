@@ -331,6 +331,7 @@ export default function ChatScreen() {
                 name: partner.name,
                 role: partner.role,
                 phone: partner.phone,
+                avatar: (partner as any).avatar || (partner as any).avatarUrl || '',
             },
         });
     };

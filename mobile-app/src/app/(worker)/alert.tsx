@@ -1,5 +1,5 @@
-import React, { useState, useEffect } from 'react';
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Modal } from 'react-native';
+import React, { useState, useEffect, useRef, useCallback } from 'react';
+import { View, Text, TouchableOpacity, Alert, ActivityIndicator, ScrollView, Modal, Platform } from 'react-native';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
 import { useRouter, useLocalSearchParams } from 'expo-router';
@@ -56,6 +56,8 @@ const CATEGORY_DEFAULT_SCOPE: Record<string, { vi: string; en: string }> = {
     },
 };
 
+const JOB_ALERT_AUDIO = require('../../../assets/audio/thong_bao_roi_job_kia_30s.mp3');
+
 export default function WorkerAlertScreen() {
     const router = useRouter();
     const params = useLocalSearchParams<{
@@ -80,6 +82,67 @@ export default function WorkerAlertScreen() {
     const [accepting, setAccepting] = useState(false);
     const [showDetailModal, setShowDetailModal] = useState(false);
 
+    const webAudioRef = useRef<any>(null);
+    const nativeSoundRef = useRef<any>(null);
+
+    const stopAlertSound = useCallback(() => {
+        try {
+            if (webAudioRef.current) {
+                webAudioRef.current.pause();
+                webAudioRef.current.currentTime = 0;
+                webAudioRef.current = null;
+            }
+        } catch {}
+        try {
+            if (nativeSoundRef.current) {
+                const s = nativeSoundRef.current;
+                nativeSoundRef.current = null;
+                s.stopAsync?.().then(() => s.unloadAsync?.()).catch(() => {});
+            }
+        } catch {}
+    }, []);
+
+    // Phát âm thanh thông báo nổ cuốc khi vào màn hình, tự tắt khi unmount
+    useEffect(() => {
+        let mounted = true;
+        if (Platform.OS === 'web' && typeof window !== 'undefined') {
+            try {
+                const src =
+                    typeof JOB_ALERT_AUDIO === 'string'
+                        ? JOB_ALERT_AUDIO
+                        : JOB_ALERT_AUDIO?.uri || JOB_ALERT_AUDIO?.default;
+                if (src) {
+                    const audio = new window.Audio(src);
+                    audio.loop = true;
+                    webAudioRef.current = audio;
+                    audio.play().catch(() => {});
+                }
+            } catch {}
+        } else {
+            (async () => {
+                try {
+                    const expoAv = require('expo-av');
+                    if (expoAv?.Audio && mounted) {
+                        const { sound } = await expoAv.Audio.Sound.createAsync(JOB_ALERT_AUDIO, {
+                            shouldPlay: true,
+                            isLooping: true,
+                        });
+                        if (mounted) {
+                            nativeSoundRef.current = sound;
+                        } else {
+                            sound.stopAsync().then(() => sound.unloadAsync()).catch(() => {});
+                        }
+                    }
+                } catch {}
+            })();
+        }
+
+        return () => {
+            mounted = false;
+            stopAlertSound();
+        };
+    }, [stopAlertSound]);
+
     const jobTitle = params.title || 'Bốc xếp bàn ghế tiệc cưới';
     const jobAddress = params.address || 'White Palace Phú Nhuận';
     const wage = Number(params.wagePerWorker) || 350000;
@@ -94,6 +157,12 @@ export default function WorkerAlertScreen() {
         .map((s) => s.trim())
         .filter(Boolean);
 
+    // Kiểm tra thông tin khuyến mãi do JobFlash tài trợ
+    const voucherMatch = (params.description || '').match(/\[Khuyến mãi\]:\s*([^\(]+)\(-(\d+)đ/);
+    const hasVoucher = Boolean(voucherMatch);
+    const voucherLabel = voucherMatch ? voucherMatch[1].trim() : '';
+    const voucherDiscountAmount = voucherMatch ? parseInt(voucherMatch[2], 10) : 0;
+
     const paymentLabel =
         params.paymentMethod?.toUpperCase().includes('WALLET')
             ? (language === 'vi' ? 'Ví JobFlash' : 'JobFlash Wallet')
@@ -103,6 +172,7 @@ export default function WorkerAlertScreen() {
 
     useEffect(() => {
         if (secondsLeft <= 0) {
+            stopAlertSound();
             router.replace('/(worker)');
             return;
         }
@@ -110,24 +180,29 @@ export default function WorkerAlertScreen() {
             setSecondsLeft((prev) => prev - 1);
         }, 1000);
         return () => clearInterval(timer);
-    }, [secondsLeft]);
+    }, [secondsLeft, stopAlertSound]);
 
     // Tự động đóng màn hình nổ đơn ngay nếu khách hàng hủy đơn
     useEffect(() => {
         if (!params.jobId) return;
-        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string }) => {
+        const offCancelled = SocketClient.on('job:cancelled', (data: { jobId?: string; reason?: string }) => {
             if (data?.jobId === params.jobId) {
+                stopAlertSound();
+                const cancelReasonText = data?.reason || 'Yêu cầu tìm thợ này đã bị hủy bởi hệ thống.';
                 Alert.alert(
                     language === 'vi' ? 'Đơn đã được hủy' : 'Gig Cancelled',
-                    language === 'vi' ? 'Khách hàng vừa hủy yêu cầu tìm thợ này.' : 'The customer has cancelled this request.',
+                    language === 'vi'
+                        ? `Thông báo hủy đơn:\n"${cancelReasonText}"`
+                        : `Cancellation notice:\n"${cancelReasonText}"`,
                     [{ text: 'OK', onPress: () => router.replace('/(worker)') }]
                 );
             }
         });
         return () => offCancelled();
-    }, [params.jobId]);
+    }, [params.jobId, stopAlertSound]);
 
     const handleAcceptJob = async () => {
+        stopAlertSound();
         if (!params.jobId) {
             router.replace('/(worker)/onduty');
             return;
@@ -173,6 +248,7 @@ export default function WorkerAlertScreen() {
             <TouchableOpacity
                 activeOpacity={0.8}
                 onPress={() => {
+                    stopAlertSound();
                     if (router.canGoBack()) {
                         router.back();
                     } else {
@@ -318,31 +394,44 @@ export default function WorkerAlertScreen() {
                 </View>
 
                 {/* Thù lao, Phí 10%, Thực nhận & Thanh toán */}
-                <View style={{ padding: 14, borderRadius: 18, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View>
-                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>
-                            {language === 'vi' ? 'Tiền công cuốc việc' : 'Agreed Wage'}
-                        </Text>
-                        <Text style={{ fontSize: 21, fontWeight: '800', color: colors.secondary, marginTop: 2 }}>
-                            {wage.toLocaleString('vi-VN')} {t('common.currency')}
-                        </Text>
-                        <Text style={{ fontSize: 11, color: '#16a34a', fontWeight: '700', marginTop: 2 }}>
-                            {language === 'vi'
-                                ? `Thực nhận: ${netEarnings.toLocaleString('vi-VN')}đ (Phí 10%: ${fee.toLocaleString('vi-VN')}đ)`
-                                : `Net: ${netEarnings.toLocaleString('vi-VN')}đ (Fee 10%: ${fee.toLocaleString('vi-VN')}đ)`}
-                        </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Wallet size={12} color={colors.textSecondary} />
-                            <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '700' }}>
-                                {paymentLabel}
+                <View style={{ padding: 14, borderRadius: 18, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: 8 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View>
+                            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                                {language === 'vi' ? 'Tiền công cuốc việc (Giá gốc)' : 'Agreed Base Wage'}
+                            </Text>
+                            <Text style={{ fontSize: 21, fontWeight: '800', color: colors.secondary, marginTop: 2 }}>
+                                {wage.toLocaleString('vi-VN')} {t('common.currency')}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: '#16a34a', fontWeight: '700', marginTop: 2 }}>
+                                {language === 'vi'
+                                    ? `Thực nhận: ${netEarnings.toLocaleString('vi-VN')}đ (Phí 10%: ${fee.toLocaleString('vi-VN')}đ)`
+                                    : `Net: ${netEarnings.toLocaleString('vi-VN')}đ (Fee 10%: ${fee.toLocaleString('vi-VN')}đ)`}
                             </Text>
                         </View>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>
-                            {isHourly ? (language === 'vi' ? 'Tính theo giờ' : 'Hourly') : (language === 'vi' ? 'Trọn gói ca' : 'Fixed Gig')}
-                        </Text>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                <Wallet size={12} color={colors.textSecondary} />
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '700' }}>
+                                    {paymentLabel}
+                                </Text>
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>
+                                {isHourly ? (language === 'vi' ? 'Tính theo giờ' : 'Hourly') : (language === 'vi' ? 'Trọn gói ca' : 'Fixed Gig')}
+                            </Text>
+                        </View>
                     </View>
+
+                    {hasVoucher && (
+                        <View style={{ padding: 8, borderRadius: 10, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0' }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                                🎁 Khách áp dụng {voucherLabel} (-{voucherDiscountAmount.toLocaleString('vi-VN')}đ do JobFlash tài trợ)
+                            </Text>
+                            <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                ✓ Thù lao của thợ được nhận đủ đúng theo giá gốc ban đầu {wage.toLocaleString('vi-VN')}đ (không bị trừ).
+                            </Text>
+                        </View>
+                    )}
                 </View>
 
                 {/* Các nút hành động */}
@@ -382,7 +471,10 @@ export default function WorkerAlertScreen() {
                     {/* Nút Từ chối (Destructive Button - Section 3) */}
                     <TouchableOpacity
                         activeOpacity={0.85}
-                        onPress={() => router.replace('/(worker)')}
+                        onPress={() => {
+                            stopAlertSound();
+                            router.replace('/(worker)');
+                        }}
                         style={{
                             width: '100%',
                             paddingVertical: 14,

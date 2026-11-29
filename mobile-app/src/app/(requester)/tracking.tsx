@@ -179,6 +179,26 @@ export default function RequesterTrackingScreen() {
         });
         unsubscribers.push(offWorkerCancelled);
 
+        // Lắng nghe lệnh hủy đơn từ Quản trị viên (Web Admin can thiệp) hoặc Hệ thống
+        const offJobCancelled = SocketClient.on('job:cancelled', (payload: any) => {
+            if (payload?.jobId && payload.jobId !== activeJob.id) return;
+            const cancelReasonText = payload?.reason || 'Đơn hàng đã bị can thiệp hủy bởi Quản trị viên hệ thống.';
+            cancelJob(cancelReasonText);
+            Alert.alert(
+                language === 'vi' ? 'Đơn hàng đã bị hủy' : 'Order Cancelled',
+                language === 'vi'
+                    ? `Thông báo hủy đơn từ Quản trị viên:\n"${cancelReasonText}"\n\nTiền tạm giữ (nếu có) đã được đối soát hoàn trả vào ví của bạn.`
+                    : `Cancellation notice from Administrator:\n"${cancelReasonText}"`,
+                [
+                    {
+                        text: 'OK',
+                        onPress: () => router.replace('/(requester)'),
+                    },
+                ]
+            );
+        });
+        unsubscribers.push(offJobCancelled);
+
         return () => {
             unsubscribers.forEach((fn) => fn());
         };
@@ -242,8 +262,9 @@ export default function RequesterTrackingScreen() {
                                 partnerId: worker.id,
                                 jobId: activeJob?.id || '',
                                 name: worker.name,
-                                role: 'Đối Tác Thợ',
+                                role: 'Thợ JobFlash',
                                 phone: worker.phone,
+                                avatar: (worker as any).avatar || (worker as any).avatarUrl || '',
                             },
                         }),
                 },
@@ -333,13 +354,18 @@ export default function RequesterTrackingScreen() {
                 return;
             }
         }
+        const wasWalletPayment = activeJob?.paymentMethod === 'wallet';
         cancelJob(cancelReason);
         setShowCancelModal(false);
         Alert.alert(
             language === 'vi' ? 'Đã hủy công việc' : 'Job Cancelled',
-            language === 'vi'
-                ? 'Công việc đã được hủy thành công. Số tiền tạm giữ đã được bảo lưu hoàn trả 100% vào Ví JobFlash của bạn.'
-                : 'Job cancelled successfully. Your hold amount has been refunded to JobFlash Wallet.'
+            wasWalletPayment
+                ? language === 'vi'
+                    ? 'Công việc đã được hủy thành công. Số tiền tạm giữ đã được hoàn trả 100% vào Ví JobFlash của bạn.'
+                    : 'Job cancelled successfully. Your hold amount has been refunded to JobFlash Wallet.'
+                : language === 'vi'
+                ? 'Công việc đã được hủy thành công.'
+                : 'Job cancelled successfully.'
         );
     };
 

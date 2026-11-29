@@ -35,6 +35,7 @@ const createEmptyVoucher = (): Voucher => ({
   minOrderAmount: 0,
   maxDiscount: 0,
   maxUses: 1000,
+  maxUsesPerUser: 1,
   usedCount: 0,
   startDate: new Date().toISOString().split('T')[0],
   expiresAt: '',
@@ -333,6 +334,7 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({
       ...formData,
       id: formData.id || `promo-${Date.now()}`,
       code: formData.code.toUpperCase().trim(),
+      maxUsesPerUser: Number(formData.maxUsesPerUser) > 0 ? Number(formData.maxUsesPerUser) : 1,
       startDate: formData.startDate || new Date().toISOString().split('T')[0],
       ctaText: formData.ctaText.trim() || 'Đăng việc áp dụng ưu đãi ngay',
     };
@@ -344,6 +346,21 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({
       `Đã ${isNew ? 'tạo mới' : 'cập nhật'} và đồng bộ mã ${voucherToSave.code} lên hệ thống JobFlash thành công!`
     );
     setTimeout(() => setToastMessage(null), 3500);
+  };
+
+  const getCategoryLabel = (cat?: string) => {
+    if (!cat || cat === 'ALL') return 'Tất cả ngành';
+    const MAP: Record<string, string> = {
+      'van-chuyen': 'Vận chuyển',
+      'sua-chua': 'Sửa chữa',
+      've-sinh-don-dep': 'Dọn dẹp',
+      'viec-nang': 'Bốc vác',
+      'phuc-vu': 'Phục vụ',
+      'cham-soc': 'Chăm sóc',
+      'chuyen-mon': 'Chuyên môn',
+      'khac': 'Việc khác',
+    };
+    return MAP[cat] || cat;
   };
 
   return (
@@ -573,97 +590,208 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({
                 </div>
               </div>
 
-              {/* 4. Giá trị giảm & Điều kiện */}
-              <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4 items-end">
-                <div className="flex flex-col justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5 min-h-[32px] flex items-end">
-                    Loại giảm giá
-                  </label>
-                  <select
-                    value={formData.discountType}
-                    onChange={(e) => setFormData({ ...formData, discountType: e.target.value as any })}
-                    className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-4 text-xs text-slate-200 cursor-pointer focus:outline-none focus:border-blue-500"
-                  >
-                    <option value="FIXED" className="bg-[#131827] text-slate-200">
-                      Cố định (VNĐ)
-                    </option>
-                    <option value="PERCENT" className="bg-[#131827] text-slate-200">
-                      Phần trăm (%)
-                    </option>
-                  </select>
+              {/* 4. Nhóm ngành áp dụng & Điều kiện giảm giá (Chia 2 hàng cân đối) */}
+              <div className="space-y-4">
+                <label className="block text-xs font-bold uppercase tracking-wider text-slate-300">
+                  4. Mức giảm & Điều kiện áp dụng *
+                </label>
+
+                {/* Hàng 1: Áp dụng cho nhóm ngành (6 cols) + Loại giảm giá (3 cols) + Giá trị giảm (3 cols) */}
+                <div className="grid grid-cols-1 sm:grid-cols-12 gap-3.5 items-end">
+                  {/* Dropdown Nhóm ngành áp dụng (Chiếm 50% hàng để tên ngành không bị cắt) */}
+                  <div className="sm:col-span-6 flex flex-col justify-between">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap">
+                      Áp dụng cho nhóm ngành
+                    </label>
+                    <select
+                      value={formData.targetCategory || 'ALL'}
+                      onChange={(e) => setFormData({ ...formData, targetCategory: e.target.value })}
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-200 cursor-pointer focus:outline-none focus:border-blue-500 font-semibold truncate"
+                    >
+                      <option value="ALL" className="bg-[#131827] text-slate-200">
+                        Tất cả các nhóm ngành (Mặc định)
+                      </option>
+                      <option value="van-chuyen" className="bg-[#131827] text-slate-200">
+                        Vận chuyển & Giao hàng
+                      </option>
+                      <option value="sua-chua" className="bg-[#131827] text-slate-200">
+                        Sửa chữa & Cứu hộ
+                      </option>
+                      <option value="ve-sinh-don-dep" className="bg-[#131827] text-slate-200">
+                        Vệ sinh dọn dẹp
+                      </option>
+                      <option value="viec-nang" className="bg-[#131827] text-slate-200">
+                        Bốc vác & Việc nặng
+                      </option>
+                      <option value="phuc-vu" className="bg-[#131827] text-slate-200">
+                        Phục vụ sự kiện
+                      </option>
+                      <option value="cham-soc" className="bg-[#131827] text-slate-200">
+                        Chăm sóc người thân / thú cưng
+                      </option>
+                      <option value="chuyen-mon" className="bg-[#131827] text-slate-200">
+                        Thợ kỹ thuật chuyên môn
+                      </option>
+                      <option value="khac" className="bg-[#131827] text-slate-200">
+                        Việc khác / Lao động phổ thông
+                      </option>
+                    </select>
+                  </div>
+
+                  {/* Loại giảm giá (25% hàng) */}
+                  <div className="sm:col-span-3 flex flex-col justify-between">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap">
+                      Loại giảm giá
+                    </label>
+                    <select
+                      value={formData.discountType}
+                      onChange={(e) => setFormData({ ...formData, discountType: e.target.value as any })}
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-200 cursor-pointer focus:outline-none focus:border-blue-500 font-semibold"
+                    >
+                      <option value="FIXED" className="bg-[#131827] text-slate-200">
+                        Cố định (VNĐ)
+                      </option>
+                      <option value="PERCENT" className="bg-[#131827] text-slate-200">
+                        Phần trăm (%)
+                      </option>
+                    </select>
+                  </div>
+
+                  {/* Giá trị giảm (25% hàng) */}
+                  <div className="sm:col-span-3 flex flex-col justify-between">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap">
+                      Giá trị giảm *
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      onKeyDown={(e) => {
+                        if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                      }}
+                      value={formData.discountValue || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setFormData({
+                          ...formData,
+                          discountValue: val === '' ? 0 : parseInt(val, 10),
+                        });
+                      }}
+                      placeholder={formData.discountType === 'FIXED' ? 'VD: 20000' : 'VD: 15 (%)'}
+                      required
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
+                    />
+                  </div>
                 </div>
 
-                <div className="flex flex-col justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5 min-h-[32px] flex items-end">
-                    Giá trị giảm *
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    onKeyDown={(e) => {
-                      if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
-                    }}
-                    value={formData.discountValue || ''}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      setFormData({
-                        ...formData,
-                        discountValue: val === '' ? 0 : parseInt(val, 10),
-                      });
-                    }}
-                    placeholder={formData.discountType === 'FIXED' ? 'VD: 20000' : 'VD: 15 (%)'}
-                    required
-                    className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-4 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
-                  />
-                </div>
+                {/* Hàng 2: Đơn tối thiểu + Giảm tối đa (nếu %) + Tổng lượt dùng + Số lần dùng/1 tài khoản */}
+                <div className="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-3.5 items-end">
+                  {/* Đơn tối thiểu */}
+                  <div className="flex flex-col justify-between">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap">
+                      Đơn tối thiểu (VNĐ)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      onKeyDown={(e) => {
+                        if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                      }}
+                      value={formData.minOrderAmount || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setFormData({
+                          ...formData,
+                          minOrderAmount: val === '' ? 0 : parseInt(val, 10),
+                        });
+                      }}
+                      placeholder="VD: 100000"
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
+                    />
+                  </div>
 
-                <div className="flex flex-col justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5 min-h-[32px] flex items-end">
-                    Đơn tối thiểu (VNĐ)
-                  </label>
-                  <input
-                    type="number"
-                    min="0"
-                    step="1"
-                    onKeyDown={(e) => {
-                      if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
-                    }}
-                    value={formData.minOrderAmount || ''}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      setFormData({
-                        ...formData,
-                        minOrderAmount: val === '' ? 0 : parseInt(val, 10),
-                      });
-                    }}
-                    placeholder="VD: 100000"
-                    className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-4 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
-                  />
-                </div>
+                  {/* Giảm tối đa (VNĐ) */}
+                  <div className="flex flex-col justify-between">
+                    <label
+                      className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap"
+                      title="Áp dụng khi chọn loại giảm theo %"
+                    >
+                      Giảm tối đa (VNĐ)
+                    </label>
+                    <input
+                      type="number"
+                      min="0"
+                      step="1"
+                      disabled={formData.discountType === 'FIXED'}
+                      onKeyDown={(e) => {
+                        if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                      }}
+                      value={formData.discountType === 'FIXED' ? '' : (formData.maxDiscount || '')}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setFormData({
+                          ...formData,
+                          maxDiscount: val === '' ? 0 : parseInt(val, 10),
+                        });
+                      }}
+                      placeholder={formData.discountType === 'FIXED' ? 'Không áp dụng' : 'VD: 50000 (cho %)'}
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20 disabled:opacity-40 disabled:cursor-not-allowed"
+                    />
+                  </div>
 
-                <div className="flex flex-col justify-between">
-                  <label className="text-xs font-bold uppercase tracking-wider text-slate-300 mb-1.5 min-h-[32px] flex items-end">
-                    Số lượt sử dụng giới hạn
-                  </label>
-                  <input
-                    type="number"
-                    min="1"
-                    step="1"
-                    onKeyDown={(e) => {
-                      if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
-                    }}
-                    value={formData.maxUses || ''}
-                    onChange={(e) => {
-                      const val = e.target.value.replace(/\D/g, '');
-                      setFormData({
-                        ...formData,
-                        maxUses: val === '' ? 0 : parseInt(val, 10),
-                      });
-                    }}
-                    placeholder="VD: 1000"
-                    className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-4 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
-                  />
+                  {/* Tổng số lượt dùng */}
+                  <div className="flex flex-col justify-between">
+                    <label className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap">
+                      Tổng số lượt dùng
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      onKeyDown={(e) => {
+                        if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                      }}
+                      value={formData.maxUses || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setFormData({
+                          ...formData,
+                          maxUses: val === '' ? 0 : parseInt(val, 10),
+                        });
+                      }}
+                      placeholder="VD: 1000"
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
+                    />
+                  </div>
+
+                  {/* Số lần sử dụng trên 1 tài khoản */}
+                  <div className="flex flex-col justify-between">
+                    <label
+                      className="block text-[11px] font-bold uppercase tracking-wide text-slate-300 mb-1.5 whitespace-nowrap"
+                      title="Số lần sử dụng tối đa trên 1 tài khoản khách hàng (Mặc định: 1)"
+                    >
+                      Dùng / 1 tài khoản
+                    </label>
+                    <input
+                      type="number"
+                      min="1"
+                      step="1"
+                      onKeyDown={(e) => {
+                        if (['-', '+', 'e', 'E', '.'].includes(e.key)) e.preventDefault();
+                      }}
+                      value={formData.maxUsesPerUser || ''}
+                      onChange={(e) => {
+                        const val = e.target.value.replace(/\D/g, '');
+                        setFormData({
+                          ...formData,
+                          maxUsesPerUser: val === '' ? 1 : parseInt(val, 10),
+                        });
+                      }}
+                      placeholder="1 (mặc định)"
+                      className="w-full h-10 bg-[#0d111f] border border-slate-800 rounded-xl px-3 text-xs text-slate-100 placeholder-slate-500 font-mono focus:outline-none focus:border-blue-500 focus:ring-1 focus:ring-blue-500/20"
+                    />
+                  </div>
                 </div>
               </div>
 
@@ -812,6 +940,18 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({
                         <span className="font-mono text-xs font-bold text-blue-400 bg-blue-950/60 px-2 py-0.5 rounded-lg border border-blue-500/30">
                           {v.code}
                         </span>
+
+                        {/* Category Badge */}
+                        <span
+                          className={`text-[10px] font-semibold px-2 py-0.5 rounded-md border ${
+                            !v.targetCategory || v.targetCategory === 'ALL'
+                              ? 'text-slate-400 bg-slate-800/80 border-slate-700/60'
+                              : 'text-amber-300 bg-amber-950/60 border-amber-500/40'
+                          }`}
+                          title={`Áp dụng cho: ${getCategoryLabel(v.targetCategory)}`}
+                        >
+                          {getCategoryLabel(v.targetCategory)}
+                        </span>
                       </div>
 
                       {/* Trạng thái Bật/Tắt & Huy hiệu Đang sửa */}
@@ -882,7 +1022,7 @@ export const PromotionsPage: React.FC<PromotionsPageProps> = ({
                         </div>
                         <div className="flex items-center justify-between text-[10px] text-slate-500 mt-1">
                           <span>HSD: {v.expiresAt || 'Không giới hạn'}</span>
-                          <span>{v.usedCount} / {v.maxUses || '∞'} lượt dùng</span>
+                          <span>{v.usedCount} / {v.maxUses || '∞'} lượt • Tối đa {v.maxUsesPerUser || 1} lần/TK</span>
                         </div>
                       </div>
                     </div>

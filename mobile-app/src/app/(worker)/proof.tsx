@@ -28,6 +28,7 @@ export default function WorkerProofScreen() {
         category?: string;
         wagePerWorker?: string;
         paymentMethod?: string;
+        description?: string;
     }>();
 
     const storedAssignment = useJobTrackingStore((state) => state.activeWorkerAssignment);
@@ -48,6 +49,14 @@ export default function WorkerProofScreen() {
     const wage = Number(params.wagePerWorker) || 350000;
     const fee = Math.round(wage * 0.1);
     const netEarnings = wage - fee;
+
+    // Kiểm tra thông tin khuyến mãi khách áp dụng do JobFlash tài trợ
+    const desc = params.description || storedAssignment?.description || '';
+    const voucherMatch = desc.match(/\[Khuyến mãi\]:\s*([^\(]+)\(-(\d+)đ/);
+    const hasVoucher = Boolean(voucherMatch);
+    const voucherLabel = voucherMatch ? voucherMatch[1].trim() : '';
+    const voucherDiscountAmount = voucherMatch ? parseInt(voucherMatch[2], 10) : 0;
+    const customerPayAmount = Math.max(0, wage - voucherDiscountAmount);
 
     const processPickedAsset = async (asset: any) => {
         setUploading(true);
@@ -161,7 +170,7 @@ export default function WorkerProofScreen() {
             Alert.alert(
                 t('common.error'),
                 language === 'vi'
-                    ? `Vui lòng xác nhận bạn đã nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
+                    ? `Vui lòng xác nhận bạn đã nhận đủ ${customerPayAmount.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
                     : 'Please confirm you received the full cash payment from the client.'
             );
             return;
@@ -205,11 +214,11 @@ export default function WorkerProofScreen() {
                 t('common.success'),
                 isTransport
                     ? (language === 'vi'
-                        ? `Giao hàng hoàn tất! Bạn đã nhận ${wage.toLocaleString('vi-VN')}đ tiền mặt và hệ thống ghi nhận 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ).`
-                        : `Delivery completed! ${wage.toLocaleString('vi-VN')} VND cash received, 10% fee (${fee.toLocaleString('vi-VN')} VND) logged.`)
+                        ? `Giao hàng hoàn tất! Bạn đã nhận ${customerPayAmount.toLocaleString('vi-VN')}đ tiền mặt từ khách${voucherDiscountAmount > 0 ? ` + ${voucherDiscountAmount.toLocaleString('vi-VN')}đ JobFlash bù vào ví` : ''}. Thù lao nhận đủ ${wage.toLocaleString('vi-VN')}đ và hệ thống ghi nhận 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ).`
+                        : `Delivery completed! ${customerPayAmount.toLocaleString('vi-VN')} VND cash received, 10% fee (${fee.toLocaleString('vi-VN')} VND) logged.`)
                     : (language === 'vi'
-                        ? `Nghiệm thu hoàn tất! Bạn đã xác nhận nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt và trích 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ) vào mục công nợ.`
-                        : `Job completed! Cash received (${wage.toLocaleString('vi-VN')} VND), 10% platform fee (${fee.toLocaleString('vi-VN')} VND) logged to debt.`),
+                        ? `Nghiệm thu hoàn tất! Bạn đã nhận ${customerPayAmount.toLocaleString('vi-VN')}đ tiền mặt từ khách${voucherDiscountAmount > 0 ? ` + ${voucherDiscountAmount.toLocaleString('vi-VN')}đ JobFlash bù vào ví` : ''}. Thù lao nhận đủ ${wage.toLocaleString('vi-VN')}đ và trích 10% phí dịch vụ (${fee.toLocaleString('vi-VN')}đ) vào mục công nợ.`
+                        : `Job completed! Cash received, 10% platform fee (${fee.toLocaleString('vi-VN')} VND) logged to debt.`),
                 [{ text: 'OK', onPress: () => router.replace('/(worker)?justCompleted=1') }]
             );
         } catch (err: any) {
@@ -338,6 +347,71 @@ export default function WorkerProofScreen() {
                                     : 'The client has inspected and approved completion on site.')}
                         </Text>
                     </TouchableOpacity>
+
+                    {/* HÓA ĐƠN & CHI TIẾT THÙ LAO DÀNH CHO THỢ */}
+                    <View
+                        style={[
+                            {
+                                marginTop: 14,
+                                padding: 14,
+                                borderRadius: 18,
+                                backgroundColor: colors.surface,
+                                borderWidth: 1,
+                                borderColor: colors.border,
+                                gap: 8,
+                            },
+                            shadows.card,
+                        ]}
+                    >
+                        <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.text }}>
+                            {language === 'vi' ? 'Hóa đơn thù lao ca làm việc' : 'Earnings Invoice'}
+                        </Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                                {language === 'vi' ? 'Giá gốc dịch vụ / Tiền công:' : 'Base Service Wage:'}
+                            </Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                {wage.toLocaleString('vi-VN')} đ
+                            </Text>
+                        </View>
+                        {hasVoucher && voucherDiscountAmount > 0 && (
+                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                <View style={{ flex: 1, paddingRight: 8 }}>
+                                    <Text style={{ fontSize: 12, color: '#10b981', fontWeight: '600' }}>
+                                        {language === 'vi' ? 'Khuyến mãi khách (JobFlash tài trợ):' : 'Promo discount (JobFlash funded):'}
+                                    </Text>
+                                    <Text style={{ fontSize: 10, color: '#059669', fontStyle: 'italic' }}>
+                                        {voucherLabel}
+                                    </Text>
+                                </View>
+                                <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#10b981' }}>
+                                    -{voucherDiscountAmount.toLocaleString('vi-VN')} đ
+                                </Text>
+                            </View>
+                        )}
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTopWidth: 1, borderColor: colors.border }}>
+                            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                                {language === 'vi' ? 'Khách hàng thanh toán:' : 'Client payment:'}
+                            </Text>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                                {customerPayAmount.toLocaleString('vi-VN')} đ
+                            </Text>
+                        </View>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 12, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', gap: 10 }}>
+                            <View style={{ flex: 1 }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#047857' }}>
+                                    {language === 'vi' ? 'Thù lao thợ nhận (Giá gốc ban đầu):' : 'Worker Total Earnings:'}
+                                </Text>
+                                <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                    {language === 'vi' ? '✓ Giữ nguyên 100% không bị trừ theo voucher của khách' : '✓ Untouched by client voucher'}
+                                </Text>
+                            </View>
+                            <Text style={{ fontSize: 16, fontWeight: '800', color: '#047857', flexShrink: 0 }}>
+                                {wage.toLocaleString('vi-VN')} đ
+                            </Text>
+                        </View>
+                    </View>
+
                     {/* Checkbox xác nhận tiền mặt (chỉ hiện với đơn trả Tiền mặt) hoặc thông báo tiền về Ví JobFlash */}
                     {isCashPayment ? (
                         <TouchableOpacity
@@ -363,11 +437,18 @@ export default function WorkerProofScreen() {
                             ) : (
                                 <Square size={22} color="#d97706" />
                             )}
-                            <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', flex: 1, lineHeight: 19 }}>
-                                {language === 'vi'
-                                    ? `Tôi xác nhận đã nhận đủ ${wage.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
-                                    : `I confirm I have received ${wage.toLocaleString('vi-VN')} VND in cash from the client.`}
-                            </Text>
+                            <View style={{ flex: 1, gap: 2 }}>
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', lineHeight: 19 }}>
+                                    {language === 'vi'
+                                        ? `Tôi xác nhận đã nhận đủ ${customerPayAmount.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
+                                        : `I confirm I have received ${customerPayAmount.toLocaleString('vi-VN')} VND in cash from the client.`}
+                                </Text>
+                                {hasVoucher && voucherDiscountAmount > 0 && (
+                                    <Text style={{ fontSize: 11, color: '#047857', fontWeight: '600' }}>
+                                        (Phần {voucherDiscountAmount.toLocaleString('vi-VN')}đ khuyến mãi được hệ thống JobFlash tài trợ bù vào Ví của bạn).
+                                    </Text>
+                                )}
+                            </View>
                         </TouchableOpacity>
                     ) : (
                         <View
@@ -382,7 +463,7 @@ export default function WorkerProofScreen() {
                         >
                             <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#1d4ed8', lineHeight: 18 }}>
                                 {language === 'vi'
-                                    ? `Đơn thanh toán Online: Tiền công thực nhận ${netEarnings.toLocaleString('vi-VN')}đ (sau 10% phí) sẽ được cộng vào Ví JobFlash để bạn rút bất cứ lúc nào.`
+                                    ? `Đơn thanh toán Online: Tiền công thực nhận ${netEarnings.toLocaleString('vi-VN')}đ (tính trên giá gốc ${wage.toLocaleString('vi-VN')}đ, trừ 10% phí) sẽ được cộng vào Ví JobFlash để bạn rút bất cứ lúc nào.`
                                     : `Online Payment: Net earnings of ${netEarnings.toLocaleString('vi-VN')} VND will be credited to your JobFlash Wallet for withdrawal anytime.`}
                             </Text>
                         </View>
