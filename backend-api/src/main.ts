@@ -21,9 +21,16 @@ async function bootstrap() {
 
   // Cho phép CORS linh hoạt: ưu tiên CORS_ORIGINS từ .env ở Production, mặc định mở ở Dev
   const corsOriginsRaw = process.env.CORS_ORIGINS?.trim();
-  const allowedOrigins = corsOriginsRaw
-    ? corsOriginsRaw.split(',').map((s) => s.trim()).filter(Boolean)
-    : true;
+  const parsedOrigins = corsOriginsRaw
+    ? corsOriginsRaw
+        .split(',')
+        .map((s) => s.trim().replace(/\/+$/, ''))
+        .filter(Boolean)
+    : [];
+  const allowedOrigins =
+    parsedOrigins.length === 0 || parsedOrigins.includes('*')
+      ? true
+      : parsedOrigins;
 
   app.enableCors({
     origin: allowedOrigins,
