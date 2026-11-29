@@ -17,6 +17,7 @@ export interface RawVoucher {
   minOrderValue?: number;
   maxDiscount?: number;
   maxUses?: number;
+  maxUsesPerUser?: number;
   usedCount?: number;
   startDate?: string;
   expiresAt?: string;
@@ -40,6 +41,7 @@ export interface PromoItem {
   expiryText: string;
   isActive: boolean;
   maxUses?: number;
+  maxUsesPerUser?: number;
   usedCount?: number;
   remainingUses?: number;
 }
@@ -56,8 +58,10 @@ export interface VoucherItem {
   expiryText: string;
   isActive?: boolean;
   maxUses?: number;
+  maxUsesPerUser?: number;
   usedCount?: number;
   remainingUses?: number;
+  targetCategory?: string;
 }
 
 // Ánh xạ ảnh banner tĩnh từ assets/banner-khuyenmai hoặc URL từ Cloudinary
@@ -129,6 +133,7 @@ export function mapVoucherToPromoItem(v: RawVoucher): PromoItem {
     badgeColor,
     discountText,
     maxUses,
+    maxUsesPerUser: typeof v.maxUsesPerUser === 'number' ? v.maxUsesPerUser : 1,
     usedCount,
     remainingUses,
     expiryText: v.expiresAt ? `HSD: ${v.expiresAt}` : 'HSD: 31/12/2026',
@@ -140,6 +145,7 @@ export function mapVoucherToPromoItem(v: RawVoucher): PromoItem {
 export function mapVoucherToBookingItem(v: RawVoucher): VoucherItem {
   const isPercent = String(v.discountType).toUpperCase() === 'PERCENT';
   const maxUses = typeof v.maxUses === 'number' ? v.maxUses : 1000;
+  const maxUsesPerUser = typeof v.maxUsesPerUser === 'number' ? v.maxUsesPerUser : 1;
   const usedCount = typeof v.usedCount === 'number' ? v.usedCount : 0;
   const remainingUses = Math.max(0, maxUses - usedCount);
   const hsd = v.expiresAt ? `HSD: ${v.expiresAt}` : 'HSD: 31/12/2026';
@@ -153,11 +159,23 @@ export function mapVoucherToBookingItem(v: RawVoucher): VoucherItem {
     maxDiscount: v.maxDiscount ? Number(v.maxDiscount) : undefined,
     minOrderValue: Number(v.minOrderAmount || v.minOrderValue || 0),
     maxUses,
+    maxUsesPerUser,
     usedCount,
     remainingUses,
-    expiryText: `${hsd} • Còn ${remainingUses.toLocaleString('vi-VN')} lượt`,
+    expiryText: `${hsd} • Tối đa ${maxUsesPerUser} lần/TK • Còn ${remainingUses.toLocaleString('vi-VN')} lượt`,
     isActive: v.isActive !== false,
+    targetCategory: v.targetCategory || 'ALL',
   };
+}
+
+// Lọc danh sách voucher phù hợp với nhóm ngành đang đặt việc (hoặc voucher chung cho tất cả ngành)
+export function filterVouchersForCategory(vouchers: VoucherItem[], category: string): VoucherItem[] {
+  const cleanCat = (category || '').toLowerCase().trim();
+  return (vouchers || []).filter((v) => {
+    const target = (v.targetCategory || 'ALL').toUpperCase().trim();
+    if (target === 'ALL' || !target) return true;
+    return target.toLowerCase() === cleanCat;
+  });
 }
 
 // Tự động nhận diện IP Host máy chủ
@@ -181,6 +199,9 @@ interface PromotionStoreState {
   vouchers: RawVoucher[];
   promoItems: PromoItem[];
   bookingVouchers: VoucherItem[];
+  userVoucherUsage: Record<string, number>;
+  recordVoucherUsed: (code: string) => void;
+  getUserVoucherUsage: (code: string) => number;
   setVouchers: (vouchers: RawVoucher[]) => void;
   syncWithServer: () => Promise<void>;
 }
@@ -197,6 +218,25 @@ export const usePromotionStore = create<PromotionStoreState>()(
       bookingVouchers: initialRawVouchers
         .filter((v) => v.isActive !== false)
         .map(mapVoucherToBookingItem),
+      userVoucherUsage: {},
+
+      recordVoucherUsed: (code: string) => {
+        if (!code) return;
+        const codeUpper = code.toUpperCase().trim();
+        const current = get().userVoucherUsage || {};
+        set({
+          userVoucherUsage: {
+            ...current,
+            [codeUpper]: (current[codeUpper] || 0) + 1,
+          },
+        });
+      },
+
+      getUserVoucherUsage: (code: string) => {
+        if (!code) return 0;
+        const codeUpper = code.toUpperCase().trim();
+        return (get().userVoucherUsage || {})[codeUpper] || 0;
+      },
 
       setVouchers: (newVouchers: RawVoucher[]) => {
         if (!Array.isArray(newVouchers) || newVouchers.length === 0) return;

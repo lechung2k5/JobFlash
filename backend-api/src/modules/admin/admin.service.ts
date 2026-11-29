@@ -318,6 +318,22 @@ export class AdminService {
         dateStr,
         totalWage: Number(j.totalWage),
         wagePerWorker: Number(j.wagePerWorker),
+        originalPrice: Number(j.totalWage),
+        discountAmount: (() => {
+          const m = j.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
+          return m ? parseInt(m[1], 10) : 0;
+        })(),
+        voucherCode: (() => {
+          const m = j.description?.match(/\[Khuyến mãi\]:\s*([^\(]+)\(-/);
+          return m ? m[1].trim() : undefined;
+        })(),
+        customerPaid: (() => {
+          const m = j.description?.match(/\[Khách thanh toán\]:\s*(\d+)đ/);
+          if (m) return parseInt(m[1], 10);
+          const disc = j.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
+          const dVal = disc ? parseInt(disc[1], 10) : 0;
+          return Number(j.totalWage) - dVal;
+        })(),
         paymentMethod: formatPaymentMethod(j.paymentMethod),
         status: (() => {
           if (j.status === 'CANCELLED') return 'CANCELLED';

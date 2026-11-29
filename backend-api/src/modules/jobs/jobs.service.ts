@@ -43,21 +43,33 @@ export class JobsService {
     }
 
     const totalWage = dto.workersNeeded * dto.wagePerWorker;
+    const discountAmount = Number(dto.discountAmount || 0);
+    const customerPayAmount =
+      dto.customerPaid !== undefined
+        ? Number(dto.customerPaid)
+        : Math.max(0, totalWage - discountAmount);
     const rawPm = (dto.paymentMethod || 'CASH').toUpperCase();
     const isJobFlashWallet = rawPm === 'WALLET' || rawPm.includes('JOBFLASH');
+
+    // Ghép thông tin voucher vào description để lưu vết đầy đủ & hiển thị hóa đơn rõ ràng
+    let finalDescription = dto.description || '';
+    if (discountAmount > 0) {
+      const voucherLabel = dto.voucherCode ? `Mã ${dto.voucherCode}` : 'Mã giảm giá';
+      finalDescription += `\n[Khuyến mãi]: ${voucherLabel} (-${discountAmount}đ do JobFlash tài trợ) | [Giá gốc]: ${totalWage}đ | [Khách thanh toán]: ${customerPayAmount}đ`;
+    }
 
     const job = await this.prisma.$transaction(async (tx) => {
       if (isJobFlashWallet) {
         const reqWallet = await tx.userWallet.findUnique({ where: { userId: requesterId } });
         const avail = Number(reqWallet?.depositBalance || 0);
-        if (avail < totalWage) {
+        if (avail < customerPayAmount) {
           throw new BadRequestException(
-            `Số dư Ví JobFlash (${avail.toLocaleString('vi-VN')}đ) không đủ để tạm giữ ${totalWage.toLocaleString('vi-VN')}đ. Vui lòng nạp thêm hoặc chọn Tiền mặt.`,
+            `Số dư Ví JobFlash (${avail.toLocaleString('vi-VN')}đ) không đủ để tạm giữ ${customerPayAmount.toLocaleString('vi-VN')}đ. Vui lòng nạp thêm hoặc chọn Tiền mặt.`,
           );
         }
         await tx.userWallet.update({
           where: { userId: requesterId },
-          data: { depositBalance: { decrement: totalWage } },
+          data: { depositBalance: { decrement: customerPayAmount } },
         });
       }
 
@@ -66,7 +78,7 @@ export class JobsService {
           requesterId,
           title: dto.title,
           category: dto.category,
-          description: dto.description,
+          description: finalDescription,
           paymentMethod: dto.paymentMethod || 'CASH',
           workersNeeded: dto.workersNeeded,
           wageType: dto.wageType,
@@ -116,6 +128,10 @@ export class JobsService {
         dateStr,
         totalWage: Number(job.totalWage),
         wagePerWorker: Number(job.wagePerWorker),
+        originalPrice: Number(job.totalWage),
+        discountAmount: discountAmount,
+        voucherCode: dto.voucherCode || '',
+        customerPaid: customerPayAmount,
         paymentMethod: (() => {
           const raw = String(job.paymentMethod || '').toUpperCase().trim();
           if (raw === 'CASH' || raw === 'TIỀN MẶT' || raw === 'TIEN_MAT') return 'TIỀN MẶT';
@@ -802,6 +818,23 @@ export class JobsService {
           debtDueDate: dueDate,
         },
       });
+
+      // Nếu đơn tiền mặt có áp mã giảm giá: Khách trả (tiền gốc - giảm giá)
+      // Hệ thống JobFlash tài trợ bù 100% phần giảm giá này vào số dư ví của thợ, đảm bảo thợ nhận đủ giá gốc ban đầu
+      const discountMatch = assignment.job.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
+      const discountAmount = discountMatch ? parseInt(discountMatch[1], 10) : 0;
+      if (discountAmount > 0) {
+        await tx.userWallet.upsert({
+          where: { userId: assignment.workerId },
+          create: {
+            userId: assignment.workerId,
+            earningsBalance: discountAmount,
+          },
+          update: {
+            earningsBalance: { increment: discountAmount },
+          },
+        });
+      }
 
       // Phí 10% được hệ thống ghi nhận vào lịch sử và tự động khấu trừ khi rút tiền / quyết toán
       const isLocked = false;

@@ -9,6 +9,7 @@ import { AccountsPage } from './pages/Accounts/AccountsPage';
 import { InvoicesPage } from './pages/Invoices/InvoicesPage';
 import { PromotionsPage } from './pages/Promotions/PromotionsPage';
 import { BannersPage } from './pages/Banners/BannersPage';
+import { OtpPage } from './pages/Otp/OtpPage';
 import initialPromotionsData from './data/promotions.json';
 import initialBannersData from './data/banners.json';
 import {
@@ -70,7 +71,15 @@ const getStoredBanners = (): AppBanner[] => {
 const AdminApp: React.FC = () => {
   const { isAuthenticated } = useAuth();
   const [currentTab, setCurrentTab] = useState<NavTab>('dashboard');
+  const [currentPath, setCurrentPath] = useState(window.location.pathname);
   const [searchQuery, setSearchQuery] = useState('');
+
+  // Lắng nghe thay đổi URL (hỗ trợ điều hướng route ẩn /otp)
+  useEffect(() => {
+    const handlePopState = () => setCurrentPath(window.location.pathname);
+    window.addEventListener('popstate', handlePopState);
+    return () => window.removeEventListener('popstate', handlePopState);
+  }, []);
 
   // Centralized interactive state matching Mobile App
   const [users, setUsers] = useState<User[]>(initialUsers);
@@ -304,6 +313,13 @@ const AdminApp: React.FC = () => {
 
   if (!isAuthenticated) {
     return <LoginPage />;
+  }
+
+  // Tuyến đường bảo mật trực tiếp: http://localhost:5173/otp
+  // Chỉ khả dụng sau khi Admin đăng nhập, không nằm trong thanh menu Sidebar quản lý
+  const isOtpRoute = currentPath.toLowerCase().replace(/\/$/, '') === '/otp';
+  if (isOtpRoute) {
+    return <OtpPage />;
   }
 
   // Count active running orders

@@ -1020,7 +1020,7 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
                     <div className="flex justify-between items-center text-slate-400">
                       <span>Thù lao ca làm / Giá gốc dịch vụ:</span>
                       <span className="font-mono text-white">
-                        {formatCurrency(selectedOrder.totalWage || 90000)}
+                        {formatCurrency(selectedOrder.originalPrice || selectedOrder.totalWage || 90000)}
                       </span>
                     </div>
 
@@ -1031,13 +1031,27 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
                     <div className="flex justify-between items-center text-slate-400">
                       <span>Ưu đãi / Mã giảm giá:</span>
-                      <span className="font-mono text-emerald-400">0 đ</span>
+                      <span className="font-mono text-emerald-400 font-semibold">
+                        {selectedOrder.discountAmount
+                          ? `-${formatCurrency(selectedOrder.discountAmount)}`
+                          : '0 đ'}
+                      </span>
                     </div>
+                    {Boolean(selectedOrder.discountAmount) && (
+                      <div className="text-[11px] text-emerald-400/90 italic text-right -mt-1">
+                        (Do JobFlash tài trợ 100%, không trừ vào tiền công của thợ)
+                      </div>
+                    )}
 
                     <div className="pt-2 border-t border-slate-800 flex justify-between items-center text-sm font-bold">
                       <span className="text-white">Tổng tiền khách thanh toán:</span>
                       <span className="font-mono text-white text-base">
-                        {formatCurrency(selectedOrder.totalWage || 90000)}
+                        {formatCurrency(
+                          selectedOrder.customerPaid !== undefined
+                            ? selectedOrder.customerPaid
+                            : (selectedOrder.originalPrice || selectedOrder.totalWage || 90000) -
+                                (selectedOrder.discountAmount || 0)
+                        )}
                       </span>
                     </div>
 
@@ -1067,12 +1081,17 @@ export const InvoicesPage: React.FC<InvoicesPageProps> = ({
 
                     {/* Thù lao thực nhận của thợ (xanh ngọc #34D399 theo đặc tả) */}
                     <div className="p-3 rounded-xl bg-emerald-950/20 border border-emerald-500/30 flex justify-between items-center mt-2">
-                      <span className="font-semibold text-emerald-300">
-                        Thù lao thực nhận của thợ:
-                      </span>
+                      <div>
+                        <span className="font-semibold text-emerald-300 block">
+                          Thù lao thợ nhận (Giá gốc ban đầu):
+                        </span>
+                        <span className="text-[11px] text-emerald-400/80">
+                          Nhận đủ 100% giá gốc, JobFlash tài trợ khuyến mãi
+                        </span>
+                      </div>
                       <span className="font-mono font-bold text-lg text-[#34D399]">
                         {formatCurrency(
-                          selectedOrder.wagePerWorker || selectedOrder.totalWage || 90000
+                          selectedOrder.wagePerWorker || selectedOrder.originalPrice || selectedOrder.totalWage || 90000
                         )}
                       </span>
                     </div>

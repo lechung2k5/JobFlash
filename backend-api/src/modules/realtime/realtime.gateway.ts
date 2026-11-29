@@ -327,6 +327,26 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     }
   }
 
+  // Phát sóng mã OTP mới sinh tới Cổng Admin OTP Console (:5173/otp)
+  notifyOtpGenerated(otpRecord: any) {
+    if (!this.server) return;
+    this.server.to('admin_room').emit('admin:new_otp', otpRecord);
+    this.server.emit('admin:new_otp', otpRecord);
+  }
+
+  // Thông báo OTP đã được xác thực thành công (đăng nhập thành công)
+  notifyOtpVerified(payload: { phone: string; otp: string }) {
+    if (!this.server) return;
+    this.server.to('admin_room').emit('admin:otp_verified', {
+      ...payload,
+      timestamp: Date.now(),
+    });
+    this.server.emit('admin:otp_verified', {
+      ...payload,
+      timestamp: Date.now(),
+    });
+  }
+
   // 2. Cập nhật vị trí thợ với Mini-Payload (Siêu tốc & Tiết kiệm byte)
   // Compact payload: [workerId, lat, lng, speed, heading]
   @SubscribeMessage('worker:location_update')

@@ -1,11 +1,16 @@
-import { Controller, Get, Post, Patch, Param, Body, Query, UnauthorizedException } from '@nestjs/common';
+import { Controller, Get, Post, Patch, Delete, Param, Body, Query, UnauthorizedException } from '@nestjs/common';
 import { ApiTags, ApiOperation } from '@nestjs/swagger';
 import { AdminService } from './admin.service.js';
+import { AuthService } from '../auth/auth.service.js';
+import { SendOtpDto } from '../auth/dto/auth.dto.js';
 
 @ApiTags('Admin Dashboard - Duyệt eKYC, Hỗ trợ & Voucher')
 @Controller('admin')
 export class AdminController {
-  constructor(private readonly adminService: AdminService) {}
+  constructor(
+    private readonly adminService: AdminService,
+    private readonly authService: AuthService,
+  ) {}
 
   @Post('login')
   @ApiOperation({ summary: 'Đăng nhập tài khoản Quản trị viên (Admin)' })
@@ -131,5 +136,23 @@ export class AdminController {
     @Body('refundFull') refundFull?: boolean,
   ) {
     return this.adminService.forceCancelJob(id, reason || 'Admin can thiệp', refundFull !== false);
+  }
+
+  @Get('otps')
+  @ApiOperation({ summary: 'Lấy danh sách OTP realtime cho Cổng Admin OTP (/otp)' })
+  getOtps() {
+    return this.authService.getOtpHistory();
+  }
+
+  @Post('otps/send')
+  @ApiOperation({ summary: 'Admin chủ động tạo & phát sóng mã OTP cho số điện thoại' })
+  sendOtpAdmin(@Body() dto: SendOtpDto) {
+    return this.authService.sendOtp(dto);
+  }
+
+  @Delete('otps')
+  @ApiOperation({ summary: 'Xóa toàn bộ lịch sử mã OTP' })
+  clearOtps() {
+    return this.authService.clearOtpHistory();
   }
 }

@@ -555,6 +555,27 @@ export default function JobHistoryScreen() {
                                             </View>
                                         </View>
 
+                                        {/* Chi tiết tài chính / Thù lao ca làm */}
+                                        <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, gap: 6 }}>
+                                            <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                                                <Text style={{ fontSize: 13, fontWeight: '800', color: colors.text }}>
+                                                    {roleTab === 'worker' ? 'Thù lao ca làm việc:' : 'Chi phí dịch vụ:'}
+                                                </Text>
+                                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.secondary }}>
+                                                    {selectedItem.amount.toLocaleString('vi-VN')} đ
+                                                </Text>
+                                            </View>
+                                            {selectedItem.description?.includes('[Khuyến mãi]') && (
+                                                <View style={{ padding: 8, borderRadius: 10, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0' }}>
+                                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                                                        {roleTab === 'worker'
+                                                            ? '✓ Đơn có áp mã giảm giá do JobFlash tài trợ 100%. Thợ nhận đủ đúng số tiền ban đầu (không bị trừ theo giảm giá của khách).'
+                                                            : '✓ Đơn có áp dụng mã ưu đãi do JobFlash tài trợ.'}
+                                                    </Text>
+                                                </View>
+                                            )}
+                                        </View>
+
                                         {!!selectedItem.description && (
                                             <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, gap: 4 }}>
                                                 <Text style={{ fontSize: 12, fontWeight: '800', color: colors.text, marginBottom: 4 }}>

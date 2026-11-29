@@ -95,6 +95,10 @@ export interface Order {
   dateStr: string; // YYYY-MM-DD for calendar match
   totalWage: number;
   wagePerWorker: number;
+  originalPrice?: number;
+  discountAmount?: number;
+  voucherCode?: string;
+  customerPaid?: number;
   paymentMethod: PaymentMethod;
   status: OrderStatus;
   cancelReason?: string;
@@ -121,6 +125,7 @@ export interface Voucher {
   minOrderAmount: number;
   maxDiscount?: number;
   maxUses: number;
+  maxUsesPerUser?: number; // Số lần sử dụng tối đa trên 1 tài khoản
   usedCount: number;
   startDate: string;
   expiresAt: string;

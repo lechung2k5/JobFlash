@@ -15,6 +15,7 @@ import {
 import { SafeAreaView, useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter, useLocalSearchParams } from 'expo-router';
 import { WebView } from 'react-native-webview';
+import { usePromotionStore } from '../../store/usePromotionStore';
 import {
     ArrowLeft,
     Crosshair,
@@ -76,6 +77,10 @@ export default function RequesterRadarScreen() {
         isScanning?: string;
         paymentMethod?: string;
         totalPrice?: string;
+        originalPrice?: string;
+        discountAmount?: string;
+        voucherCode?: string;
+        customerPaid?: string;
         jobNote?: string;
     }>();
 
@@ -343,6 +348,9 @@ export default function RequesterRadarScreen() {
                 const parsedTotal = parseFloat(params.totalPrice || '');
                 const finalPrice = !isNaN(parsedTotal) && parsedTotal > 0 ? parsedTotal : 250000;
                 const wagePerWorker = Math.round(finalPrice / Math.max(1, targetWorkers));
+                const discountAmount = params.discountAmount ? parseFloat(params.discountAmount) : 0;
+                const voucherCode = params.voucherCode || '';
+                const customerPaid = params.customerPaid ? parseFloat(params.customerPaid) : Math.max(0, finalPrice - discountAmount);
                 const jobAddr =
                     currentAddress !== 'Chưa chọn vị trí' && currentAddress !== 'Đang lấy vị trí GPS...'
                         ? currentAddress
@@ -376,9 +384,16 @@ export default function RequesterRadarScreen() {
                         latitude: currentLat || 10.7769,
                         longitude: currentLng || 106.7009,
                         address: jobAddr,
+                        originalPrice: finalPrice,
+                        discountAmount,
+                        voucherCode,
+                        customerPaid,
                     });
 
                     if (isMounted && created?.id) {
+                        if (voucherCode) {
+                            usePromotionStore.getState().recordVoucherUsed(voucherCode);
+                        }
                         setActiveJobId(created.id);
                         SocketClient.emit('job:join_room', { jobId: created.id });
                     }

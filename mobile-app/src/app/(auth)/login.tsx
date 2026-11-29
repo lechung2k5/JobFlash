@@ -107,8 +107,8 @@ export default function LoginScreen() {
             Alert.alert(
                 language === 'vi' ? 'Đã gửi mã xác nhận' : 'OTP Sent',
                 language === 'vi'
-                    ? `Mã OTP 6 số đã được in ra trực tiếp tại Terminal Backend để bạn kiểm tra!`
-                    : `6-digit OTP has been printed directly to Backend Terminal for testing!`
+                    ? `Mã xác thực OTP đã được gửi về Cổng quản lý OTP Admin tại http://localhost:5173/otp.\n(Mã thử nghiệm nhanh: 123456)`
+                    : `OTP code has been sent to the Admin OTP Console at http://localhost:5173/otp.`
             );
         } catch (e: any) {
             console.warn('Lỗi kết nối Backend:', e);

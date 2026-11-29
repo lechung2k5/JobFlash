@@ -94,6 +94,12 @@ export default function WorkerAlertScreen() {
         .map((s) => s.trim())
         .filter(Boolean);
 
+    // Kiểm tra thông tin khuyến mãi do JobFlash tài trợ
+    const voucherMatch = (params.description || '').match(/\[Khuyến mãi\]:\s*([^\(]+)\(-(\d+)đ/);
+    const hasVoucher = Boolean(voucherMatch);
+    const voucherLabel = voucherMatch ? voucherMatch[1].trim() : '';
+    const voucherDiscountAmount = voucherMatch ? parseInt(voucherMatch[2], 10) : 0;
+
     const paymentLabel =
         params.paymentMethod?.toUpperCase().includes('WALLET')
             ? (language === 'vi' ? 'Ví JobFlash' : 'JobFlash Wallet')
@@ -321,31 +327,44 @@ export default function WorkerAlertScreen() {
                 </View>
 
                 {/* Thù lao, Phí 10%, Thực nhận & Thanh toán */}
-                <View style={{ padding: 14, borderRadius: 18, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                    <View>
-                        <Text style={{ fontSize: 11, color: colors.textSecondary }}>
-                            {language === 'vi' ? 'Tiền công cuốc việc' : 'Agreed Wage'}
-                        </Text>
-                        <Text style={{ fontSize: 21, fontWeight: '800', color: colors.secondary, marginTop: 2 }}>
-                            {wage.toLocaleString('vi-VN')} {t('common.currency')}
-                        </Text>
-                        <Text style={{ fontSize: 11, color: '#16a34a', fontWeight: '700', marginTop: 2 }}>
-                            {language === 'vi'
-                                ? `Thực nhận: ${netEarnings.toLocaleString('vi-VN')}đ (Phí 10%: ${fee.toLocaleString('vi-VN')}đ)`
-                                : `Net: ${netEarnings.toLocaleString('vi-VN')}đ (Fee 10%: ${fee.toLocaleString('vi-VN')}đ)`}
-                        </Text>
-                    </View>
-                    <View style={{ alignItems: 'flex-end', gap: 4 }}>
-                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
-                            <Wallet size={12} color={colors.textSecondary} />
-                            <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '700' }}>
-                                {paymentLabel}
+                <View style={{ padding: 14, borderRadius: 18, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: colors.border, gap: 8 }}>
+                    <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                        <View>
+                            <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                                {language === 'vi' ? 'Tiền công cuốc việc (Giá gốc)' : 'Agreed Base Wage'}
+                            </Text>
+                            <Text style={{ fontSize: 21, fontWeight: '800', color: colors.secondary, marginTop: 2 }}>
+                                {wage.toLocaleString('vi-VN')} {t('common.currency')}
+                            </Text>
+                            <Text style={{ fontSize: 11, color: '#16a34a', fontWeight: '700', marginTop: 2 }}>
+                                {language === 'vi'
+                                    ? `Thực nhận: ${netEarnings.toLocaleString('vi-VN')}đ (Phí 10%: ${fee.toLocaleString('vi-VN')}đ)`
+                                    : `Net: ${netEarnings.toLocaleString('vi-VN')}đ (Fee 10%: ${fee.toLocaleString('vi-VN')}đ)`}
                             </Text>
                         </View>
-                        <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>
-                            {isHourly ? (language === 'vi' ? 'Tính theo giờ' : 'Hourly') : (language === 'vi' ? 'Trọn gói ca' : 'Fixed Gig')}
-                        </Text>
+                        <View style={{ alignItems: 'flex-end', gap: 4 }}>
+                            <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                                <Wallet size={12} color={colors.textSecondary} />
+                                <Text style={{ fontSize: 11, color: colors.textSecondary, fontWeight: '700' }}>
+                                    {paymentLabel}
+                                </Text>
+                            </View>
+                            <Text style={{ fontSize: 12, fontWeight: '700', color: colors.text }}>
+                                {isHourly ? (language === 'vi' ? 'Tính theo giờ' : 'Hourly') : (language === 'vi' ? 'Trọn gói ca' : 'Fixed Gig')}
+                            </Text>
+                        </View>
                     </View>
+
+                    {hasVoucher && (
+                        <View style={{ padding: 8, borderRadius: 10, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0' }}>
+                            <Text style={{ fontSize: 11.5, fontWeight: '700', color: '#047857' }}>
+                                🎁 Khách áp dụng {voucherLabel} (-{voucherDiscountAmount.toLocaleString('vi-VN')}đ do JobFlash tài trợ)
+                            </Text>
+                            <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                ✓ Thù lao của thợ được nhận đủ đúng theo giá gốc ban đầu {wage.toLocaleString('vi-VN')}đ (không bị trừ).
+                            </Text>
+                        </View>
+                    )}
                 </View>
 
                 {/* Các nút hành động */}
