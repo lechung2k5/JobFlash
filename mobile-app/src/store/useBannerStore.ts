@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import defaultBannersData from '../data/banners.json';
+import { API_BASE_URL } from '../services/apiClient';
 
 // Cấu trúc Raw Banner đồng bộ giữa Web Admin & Mobile App
 export interface RawBanner {
@@ -125,10 +126,11 @@ export const useBannerStore = create<BannerStoreState>()(
         });
       },
 
-      // Đồng bộ từ Web Admin Dev Server (port 5173) hoặc Backend
+      // Đồng bộ từ Backend (deploy/local) hoặc Web Admin Dev Server (port 5173)
       syncWithServer: async () => {
         const host = getSyncServerHost();
         const urls = [
+          `${API_BASE_URL}/admin/banners`,
           `http://${host}:5173/api/sync-banners`,
           `http://localhost:5173/api/sync-banners`,
           `http://${host}:3001/api/v1/admin/banners`,

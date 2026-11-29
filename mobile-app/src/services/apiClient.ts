@@ -3,10 +3,21 @@ import Constants from 'expo-constants';
 import * as Device from 'expo-device';
 import { useAuthStore } from '../store/useAuthStore';
 
-// Tự động nhận diện IP máy chủ dành riêng cho Mobile (Thiết bị thật qua Expo Go / Wi-Fi & Giả lập Android)
+// Tự động nhận diện URL máy chủ Backend (ưu tiên EXPO_PUBLIC_API_URL khi đã deploy, fallback về local dev)
+const normalizeApiBaseUrl = (rawUrl: string): string => {
+  const cleaned = rawUrl.trim().replace(/\/+$/, '');
+  return cleaned.endsWith('/api/v1') ? cleaned : `${cleaned}/api/v1`;
+};
+
 const getBaseUrl = () => {
   try {
-    // 0. Trên trình duyệt Web: dùng trực tiếp hostname hiện tại (localhost hoặc LAN IP)
+    // 0. Ưu tiên biến môi trường EXPO_PUBLIC_API_URL nếu đã trỏ tới server deploy (không phải localhost)
+    const envUrl = process.env.EXPO_PUBLIC_API_URL;
+    if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
+      return normalizeApiBaseUrl(envUrl);
+    }
+
+    // 1. Trên trình duyệt Web: dùng trực tiếp hostname hiện tại (localhost hoặc LAN IP)
     if (Platform.OS === 'web') {
       const webHost =
         typeof window !== 'undefined' && window.location?.hostname
@@ -15,18 +26,12 @@ const getBaseUrl = () => {
       return `http://${webHost}:3001/api/v1`;
     }
 
-    // 1. Lấy IP máy tính đang chạy Expo từ hostUri (tự động cập nhật theo Wi-Fi, vd: "192.168.1.8:8081")
+    // 2. Lấy IP máy tính đang chạy Expo từ hostUri (tự động cập nhật theo Wi-Fi, vd: "192.168.1.8:8081")
     const hostUri = Constants?.expoConfig?.hostUri;
     const hostIp = hostUri ? hostUri.split(':')[0] : null;
 
     if (hostIp && hostIp !== 'localhost' && hostIp !== '127.0.0.1') {
       return `http://${hostIp}:3001/api/v1`;
-    }
-
-    // 2. Sử dụng biến môi trường EXPO_PUBLIC_API_URL nếu có và không trỏ vào localhost
-    const envUrl = process.env.EXPO_PUBLIC_API_URL;
-    if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
-      return envUrl;
     }
 
     // 3. Trường hợp Android không có hostUri:

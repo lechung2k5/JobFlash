@@ -1,4 +1,5 @@
 import React, { useState, useEffect } from 'react';
+import { io } from 'socket.io-client';
 import { AuthProvider, useAuth } from './context/AuthContext';
 import { LoginPage } from './pages/Login/LoginPage';
 import { Sidebar, NavTab } from './components/layout/Sidebar';
@@ -290,8 +291,10 @@ const AdminApp: React.FC = () => {
     }).catch(() => {});
   };
 
-  // Khi tải trang: Nạp dữ liệu thật từ PostgreSQL + Kết nối Socket.io Realtime
+  // Khi đã đăng nhập: Nạp dữ liệu thật từ PostgreSQL + Kết nối Socket.io Realtime
   useEffect(() => {
+    if (!isAuthenticated) return;
+
     fetchLiveAdminData();
 
     let refreshTimer: any = null;
@@ -302,8 +305,9 @@ const AdminApp: React.FC = () => {
       }, 250);
     };
 
-    const ioFn = (window as any).io;
-    const socket = typeof ioFn === 'function' ? ioFn(BACKEND_URL) : null;
+    const socket = io(BACKEND_URL, {
+      transports: ['websocket', 'polling'],
+    });
     if (socket) {
       socket.on('connect', () => {
         setSocketConnected(true);
@@ -377,32 +381,39 @@ const AdminApp: React.FC = () => {
       socket.on('wallet:updated', scheduleRefresh);
     }
 
-    fetch('/api/sync-promotions')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const local = localStorage.getItem('jobflash_vouchers');
-          if (!local) {
-            setVouchers(data);
-            localStorage.setItem('jobflash_vouchers', JSON.stringify(data));
+    if ((import.meta as any).env?.DEV) {
+      fetch('/api/sync-promotions')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            const local = localStorage.getItem('jobflash_vouchers');
+            if (!local) {
+              setVouchers(data);
+              localStorage.setItem('jobflash_vouchers', JSON.stringify(data));
+            }
           }
-        }
-      })
-      .catch(() => {});
+        })
+        .catch(() => {});
 
-    fetch('/api/sync-banners')
-      .then((res) => (res.ok ? res.json() : null))
-      .then((data) => {
-        if (Array.isArray(data) && data.length > 0) {
-          const local = localStorage.getItem('jobflash_banners');
-          if (!local) {
-            setBanners(data);
-            localStorage.setItem('jobflash_banners', JSON.stringify(data));
+      fetch('/api/sync-banners')
+        .then((res) => (res.ok ? res.json() : null))
+        .then((data) => {
+          if (Array.isArray(data) && data.length > 0) {
+            const local = localStorage.getItem('jobflash_banners');
+            if (!local) {
+              setBanners(data);
+              localStorage.setItem('jobflash_banners', JSON.stringify(data));
+            }
           }
-        }
-      })
-      .catch(() => {});
-  }, []);
+        })
+        .catch(() => {});
+    }
+
+    return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      socket.disconnect();
+    };
+  }, [isAuthenticated]);
 
   if (!isAuthenticated) {
     return <LoginPage />;

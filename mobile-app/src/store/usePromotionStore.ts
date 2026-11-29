@@ -4,6 +4,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { Platform } from 'react-native';
 import Constants from 'expo-constants';
 import defaultPromotionsData from '../data/promotions.json';
+import { API_BASE_URL } from '../services/apiClient';
 
 // Cấu trúc Raw Voucher tương thích 100% giữa Web Admin & Mobile App
 export interface RawVoucher {
@@ -248,10 +249,11 @@ export const usePromotionStore = create<PromotionStoreState>()(
         });
       },
 
-      // Đồng bộ trực tiếp từ Web Admin Dev Server (port 5173) hoặc Backend (port 3001)
+      // Đồng bộ trực tiếp từ Backend (deploy/local) hoặc Web Admin Dev Server (port 5173)
       syncWithServer: async () => {
         const host = getSyncServerHost();
         const urls = [
+          `${API_BASE_URL}/admin/vouchers`,
           `http://${host}:5173/api/sync-promotions`,
           `http://localhost:5173/api/sync-promotions`,
           `http://${host}:3001/api/v1/admin/vouchers`,
