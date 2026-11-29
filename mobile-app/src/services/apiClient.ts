@@ -9,12 +9,19 @@ const normalizeApiBaseUrl = (rawUrl: string): string => {
   return cleaned.endsWith('/api/v1') ? cleaned : `${cleaned}/api/v1`;
 };
 
+const DEPLOYED_API_URL = 'https://jobflash-backend.onrender.com/api/v1';
+
 const getBaseUrl = () => {
   try {
     // 0. Ưu tiên biến môi trường EXPO_PUBLIC_API_URL nếu đã trỏ tới server deploy (không phải localhost)
     const envUrl = process.env.EXPO_PUBLIC_API_URL;
     if (envUrl && !envUrl.includes('localhost') && !envUrl.includes('127.0.0.1')) {
       return normalizeApiBaseUrl(envUrl);
+    }
+
+    // Bản build Release (!__DEV__) luôn dùng server deploy thay vì localhost/LAN IP
+    if (typeof __DEV__ !== 'undefined' && !__DEV__) {
+      return DEPLOYED_API_URL;
     }
 
     // 1. Trên trình duyệt Web: dùng trực tiếp hostname hiện tại (localhost hoặc LAN IP)

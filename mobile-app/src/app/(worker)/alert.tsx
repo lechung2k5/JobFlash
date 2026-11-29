@@ -119,22 +119,7 @@ export default function WorkerAlertScreen() {
                 }
             } catch {}
         } else {
-            (async () => {
-                try {
-                    const expoAv = require('expo-av');
-                    if (expoAv?.Audio && mounted) {
-                        const { sound } = await expoAv.Audio.Sound.createAsync(JOB_ALERT_AUDIO, {
-                            shouldPlay: true,
-                            isLooping: true,
-                        });
-                        if (mounted) {
-                            nativeSoundRef.current = sound;
-                        } else {
-                            sound.stopAsync().then(() => sound.unloadAsync()).catch(() => {});
-                        }
-                    }
-                } catch {}
-            })();
+            // Native alert sound disabled: expo-av is incompatible with RN 0.88 JSI ABI
         }
 
         return () => {
