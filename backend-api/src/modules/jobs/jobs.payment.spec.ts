@@ -1,5 +1,5 @@
 import { describe, it, expect, vi } from 'vitest';
-import { BadRequestException } from '@nestjs/common';
+import { BadRequestException, ConflictException } from '@nestjs/common';
 import { JobsService } from './jobs.service.js';
 
 describe('JobsService Payment & Lifecycle', () => {
@@ -74,5 +74,74 @@ describe('JobsService Payment & Lifecycle', () => {
         data: expect.objectContaining({ status: 'PAID', paymentMethod: 'WALLET' }),
       }),
     );
+  });
+
+  it('acquires FOR UPDATE row lock and rejects slower worker with ConflictException when job is full', async () => {
+    const executeRaw = vi.fn().mockResolvedValue(1);
+    const mockPrisma = {
+      $transaction: vi.fn(async (cb) =>
+        cb({
+          $executeRaw: executeRaw,
+          user: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: 'worker-2',
+              status: 'ACTIVE',
+              wallet: { depositBalance: 100000 },
+              workerProfile: {},
+            }),
+          },
+          job: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: 'job-1',
+              status: 'ONDUTY',
+              workersAccepted: 1,
+              workersNeeded: 1,
+              requester: { id: 'req-1' },
+            }),
+          },
+        }),
+      ),
+    } as any;
+
+    const service = new JobsService(mockPrisma, mockRealtime);
+    await expect(service.acceptJob('job-1', 'worker-2')).rejects.toThrow(ConflictException);
+    expect(executeRaw).toHaveBeenCalledTimes(1);
+  });
+
+  it('retries completeAssignment on transient Prisma connection error (P1017) and succeeds', async () => {
+    let attempts = 0;
+    const mockPrisma = {
+      $transaction: vi.fn(async (cb) => {
+        attempts += 1;
+        if (attempts < 3) {
+          const err: any = new Error('Server has closed the connection.');
+          err.code = 'P1017';
+          throw err;
+        }
+        return cb({
+          jobAssignment: {
+            findUnique: vi.fn().mockResolvedValue({
+              id: 'assign-1',
+              jobId: 'job-1',
+              workerId: 'worker-1',
+              job: { wagePerWorker: 100000, paymentMethod: 'CASH', description: '' },
+              worker: { wallet: { debtBalance: 0, debtLimit: 200000 } },
+            }),
+            update: vi.fn().mockResolvedValue({}),
+            count: vi.fn().mockResolvedValue(0),
+          },
+          job: { update: vi.fn().mockResolvedValue({}) },
+          workerProfile: { updateMany: vi.fn().mockResolvedValue({}) },
+          debtLog: { create: vi.fn().mockResolvedValue({}) },
+          userWallet: { upsert: vi.fn().mockResolvedValue({}) },
+        });
+      }),
+    } as any;
+
+    const service = new JobsService(mockPrisma, mockRealtime);
+    const res = await service.completeAssignment('assign-1', 'https://example.com/proof.jpg', true);
+
+    expect(attempts).toBe(3);
+    expect(res.success).toBe(true);
   });
 });

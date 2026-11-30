@@ -1,4 +1,4 @@
-import { Injectable, BadRequestException, NotFoundException, ForbiddenException } from '@nestjs/common';
+import { Injectable, BadRequestException, NotFoundException, ForbiddenException, ConflictException, Logger } from '@nestjs/common';
 import { PrismaService } from '../../prisma/prisma.service.js';
 import { CreateJobDto } from './dto/create-job.dto.js';
 import { JobStatus, AssignmentStatus, UserStatus } from '@prisma/client';
@@ -22,10 +22,50 @@ function calcDistanceMeters(lat1: number, lng1: number, lat2: number, lng2: numb
 
 @Injectable()
 export class JobsService {
+  private readonly logger = new Logger(JobsService.name);
+
   constructor(
     private readonly prisma: PrismaService,
     private readonly realtimeGateway: RealtimeGateway,
   ) {}
+
+  private isTransientDbError(err: any): boolean {
+    const code = err?.code;
+    if (code === 'P1001' || code === 'P1017' || code === 'P2024' || code === 'P2028' || code === 'P2034') {
+      return true;
+    }
+    const msg = String(err?.message || '').toLowerCase();
+    return (
+      msg.includes('server has closed the connection') ||
+      msg.includes('connection terminated') ||
+      msg.includes('unable to start a transaction') ||
+      msg.includes('transaction already closed') ||
+      msg.includes('deadlock detected')
+    );
+  }
+
+  private async runWithDbRetry<T>(operationName: string, fn: () => Promise<T>, maxAttempts = 3): Promise<T> {
+    let lastError: any;
+    for (let attempt = 1; attempt <= maxAttempts; attempt++) {
+      try {
+        return await fn();
+      } catch (err: any) {
+        lastError = err;
+        if (attempt < maxAttempts && this.isTransientDbError(err)) {
+          this.logger.warn(
+            `[DB Retry ${attempt}/${maxAttempts}] ${operationName} gặp lỗi kết nối/transaction tạm thời (${err?.code || err?.message}), đang thử lại...`,
+          );
+          await new Promise((r) => setTimeout(r, 200 * attempt));
+          continue;
+        }
+        if (!err?.status) {
+          this.logger.error(`[${operationName}] Lỗi không mong muốn: ${err?.message}`, err?.stack);
+        }
+        throw err;
+      }
+    }
+    throw lastError;
+  }
 
   // 1. Tạo công việc mới (Dành cho Người Thuê) & Phát sóng tới thợ gần nhất
   async createJob(requesterId: string, dto: CreateJobDto) {
@@ -543,9 +583,10 @@ export class JobsService {
     return { success: true, reason: cleanReason };
   }
 
-  // 3. Thợ chấp nhận cuốc việc (Atomic Locking chống tranh chấp slot)
+  // 3. Thợ chấp nhận cuốc việc (Atomic Row-Level Locking chống tranh chấp slot)
   async acceptJob(jobId: string, workerId: string) {
-    const result = await this.prisma.$transaction(async (tx) => {
+    const result = await this.runWithDbRetry(`acceptJob(${jobId})`, () =>
+      this.prisma.$transaction(async (tx) => {
       // Kiểm tra trạng thái tài khoản thợ có bị khóa nợ không
       const worker = await tx.user.findUnique({
         where: { id: workerId },
@@ -578,7 +619,12 @@ export class JobsService {
         );
       }
 
-      // Khóa bản ghi Job để kiểm tra số slot
+      // Khóa hàng (Row-Level Exclusive Lock) trên bảng jobs để tuần tự hóa 2+ thợ bấm cùng lúc
+      if (typeof (tx as any).$executeRaw === 'function') {
+        await (tx as any).$executeRaw`SELECT id FROM "jobs" WHERE id = ${jobId} FOR UPDATE`;
+      }
+
+      // Đọc bản ghi Job sau khi đã giữ khóa hàng
       const job = await tx.job.findUnique({
         where: { id: jobId },
         include: {
@@ -596,8 +642,12 @@ export class JobsService {
         throw new BadRequestException('Công việc này đã bị người thuê hủy.');
       }
 
+      if (job.status === JobStatus.COMPLETED) {
+        throw new BadRequestException('Công việc này đã hoàn thành.');
+      }
+
       if (job.workersAccepted >= job.workersNeeded) {
-        throw new BadRequestException('Công việc này đã đủ số lượng thợ nhận.');
+        throw new ConflictException('Công việc này vừa có thợ khác nhận nhanh hơn hoặc đã đủ số lượng thợ.');
       }
 
       // Kiểm tra xem thợ đã từng nhận cuốc này chưa (tránh lỗi P2002 500 khi bấm đúp)
@@ -677,7 +727,8 @@ export class JobsService {
         },
         workers: allWorkers,
       };
-    });
+      }, { maxWait: 10000, timeout: 15000 }),
+    );
 
     // Bắn thông báo Realtime sang phòng Radar của Người thuê
     try {
@@ -735,7 +786,8 @@ export class JobsService {
     proofImageUrl?: string,
     cashConfirmed?: boolean,
   ) {
-    const completion = await this.prisma.$transaction(async (tx) => {
+    const completion = await this.runWithDbRetry(`completeAssignment(${assignmentId})`, () =>
+      this.prisma.$transaction(async (tx) => {
       const assignment = await tx.jobAssignment.findUnique({
         where: { id: assignmentId },
         include: { job: true, worker: { include: { wallet: true } } },
@@ -780,7 +832,7 @@ export class JobsService {
       const remaining = await tx.jobAssignment.count({
         where: {
           jobId: assignment.jobId,
-          status: { not: AssignmentStatus.COMPLETED },
+          status: { notIn: [AssignmentStatus.COMPLETED, AssignmentStatus.CANCELLED] },
         },
       });
       if (remaining === 0) {
@@ -859,9 +911,12 @@ export class JobsService {
       const newDebt = currentDebt + commission;
       const debtLimit = Number(assignment.worker.wallet?.debtLimit || 200000);
 
-      // Cập nhật nợ và hạn chót trả (24 giờ kể từ lúc hoàn thành)
+      // Cập nhật nợ, hạn chót trả (24 giờ) và bù khuyến mãi (nếu có) trong 1 lần upsert
       const dueDate = new Date();
       dueDate.setHours(dueDate.getHours() + 24);
+
+      const discountMatch = assignment.job.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
+      const discountAmount = discountMatch ? parseInt(discountMatch[1], 10) : 0;
 
       await tx.userWallet.upsert({
         where: { userId: assignment.workerId },
@@ -869,29 +924,14 @@ export class JobsService {
           userId: assignment.workerId,
           debtBalance: newDebt,
           debtDueDate: dueDate,
+          ...(discountAmount > 0 ? { depositBalance: discountAmount } : {}),
         },
         update: {
           debtBalance: newDebt,
           debtDueDate: dueDate,
+          ...(discountAmount > 0 ? { depositBalance: { increment: discountAmount } } : {}),
         },
       });
-
-      // Nếu đơn tiền mặt có áp mã giảm giá: Khách trả (tiền gốc - giảm giá)
-      // Hệ thống JobFlash tài trợ bù 100% phần giảm giá này vào số dư ví của thợ, đảm bảo thợ nhận đủ giá gốc ban đầu
-      const discountMatch = assignment.job.description?.match(/\[Khuyến mãi\]:[^\(]*\(-(\d+)đ/);
-      const discountAmount = discountMatch ? parseInt(discountMatch[1], 10) : 0;
-      if (discountAmount > 0) {
-        await tx.userWallet.upsert({
-          where: { userId: assignment.workerId },
-          create: {
-            userId: assignment.workerId,
-            depositBalance: discountAmount,
-          },
-          update: {
-            depositBalance: { increment: discountAmount },
-          },
-        });
-      }
 
       // Phí 10% được hệ thống ghi nhận vào lịch sử và tự động khấu trừ khi rút tiền / quyết toán
       const isLocked = false;
@@ -906,7 +946,8 @@ export class JobsService {
         totalDebt: newDebt,
         isDebtLocked: isLocked,
       };
-    }, { maxWait: 10000, timeout: 20000 });
+      }, { maxWait: 10000, timeout: 20000 }),
+    );
 
     try {
       this.realtimeGateway.notifyJobCompleted(completion.jobId, {
