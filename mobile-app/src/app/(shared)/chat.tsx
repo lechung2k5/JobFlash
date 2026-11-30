@@ -365,7 +365,8 @@ export default function ChatScreen() {
     return (
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
             <KeyboardAvoidingView
-                behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+                behavior="padding"
+                keyboardVerticalOffset={Platform.OS === 'ios' ? 0 : 12}
                 style={{ flex: 1, justifyContent: 'space-between' }}
             >
                 {/* Header */}
@@ -451,6 +452,7 @@ export default function ChatScreen() {
                         style={{ flex: 1 }}
                         contentContainerStyle={{ padding: 16, gap: 10, flexGrow: 1 }}
                         showsVerticalScrollIndicator={false}
+                        keyboardShouldPersistTaps="handled"
                     >
                         {loading ? (
                             <ActivityIndicator color={colors.primary} style={{ marginTop: 24 }} />
@@ -625,6 +627,9 @@ export default function ChatScreen() {
                             <TextInput
                                 value={inputMsg}
                                 onChangeText={setInputMsg}
+                                onFocus={() => {
+                                    setTimeout(() => scrollRef.current?.scrollToEnd({ animated: true }), 180);
+                                }}
                                 placeholder={language === 'vi' ? 'Nhập tin nhắn...' : 'Type a message...'}
                                 placeholderTextColor={colors.placeholder}
                                 style={{

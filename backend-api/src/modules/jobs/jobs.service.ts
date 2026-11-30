@@ -728,6 +728,16 @@ export class JobsService {
         throw new NotFoundException('Không tìm thấy ca làm việc này.');
       }
 
+      if (assignment.status === AssignmentStatus.COMPLETED) {
+        return {
+          success: true,
+          message: 'Ca làm việc này đã được nghiệm thu trước đó.',
+          jobId: assignment.jobId,
+          workerId: assignment.workerId,
+          proofImageUrl: assignment.proofImageUrl || proofImageUrl,
+        };
+      }
+
       const rawPm = (assignment.job.paymentMethod || 'CASH').toUpperCase();
       const isCashPayment =
         rawPm === 'CASH' || rawPm === 'TIEN_MAT' || rawPm === 'DIRECT';
@@ -879,14 +889,18 @@ export class JobsService {
         totalDebt: newDebt,
         isDebtLocked: isLocked,
       };
-    });
+    }, { maxWait: 10000, timeout: 20000 });
 
-    this.realtimeGateway.notifyJobCompleted(completion.jobId, {
-      jobId: completion.jobId,
-      assignmentId,
-      workerId: completion.workerId,
-      proofImageUrl: completion.proofImageUrl,
-    });
+    try {
+      this.realtimeGateway.notifyJobCompleted(completion.jobId, {
+        jobId: completion.jobId,
+        assignmentId,
+        workerId: completion.workerId,
+        proofImageUrl: completion.proofImageUrl,
+      });
+    } catch {
+      // Không làm lỗi response nếu socket emit gặp sự cố
+    }
 
     return completion;
   }
