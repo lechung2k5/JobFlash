@@ -936,13 +936,13 @@ export default function WorkerWalletScreen() {
 
                             {/* Thực nhận sau khi khấu trừ nợ phí (nếu có) */}
                             {debtBalance > 0 && (
-                                <View style={{ backgroundColor: '#fffbeb', borderRadius: 12, padding: 10, marginBottom: 14, borderWidth: 1, borderColor: '#fde68a' }}>
-                                    <Text style={{ fontSize: 12, color: '#b45309', fontWeight: '600' }}>
+                                <View style={{ backgroundColor: colors.surfaceContainer, borderRadius: 12, padding: 10, marginBottom: 14, borderWidth: 1, borderColor: 'rgba(245, 158, 11, 0.45)' }}>
+                                    <Text style={{ fontSize: 12, color: colors.warning, fontWeight: '600' }}>
                                         {language === 'vi'
                                             ? `Khấu trừ nợ phí dịch vụ: -${debtBalance.toLocaleString('vi-VN')} đ`
                                             : `Fee deduction: -${debtBalance.toLocaleString('vi-VN')} đ`}
                                     </Text>
-                                    <Text style={{ fontSize: 13, color: '#92400e', fontWeight: '800', marginTop: 2 }}>
+                                    <Text style={{ fontSize: 13, color: colors.text, fontWeight: '800', marginTop: 2 }}>
                                         {language === 'vi'
                                             ? `Thực nhận về ví/TK: ${Math.max(0, (parseInt(withdrawAmount || '0', 10) - debtBalance)).toLocaleString('vi-VN')} đ`
                                             : `Net payout: ${Math.max(0, (parseInt(withdrawAmount || '0', 10) - debtBalance)).toLocaleString('vi-VN')} đ`}

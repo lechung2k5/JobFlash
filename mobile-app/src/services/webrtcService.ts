@@ -10,6 +10,21 @@ export interface WebRTCAdapter {
 const ICE_SERVERS = [
     { urls: 'stun:stun.l.google.com:19302' },
     { urls: 'stun:stun1.l.google.com:19302' },
+    {
+        urls: 'turn:openrelay.metered.ca:80',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+    },
+    {
+        urls: 'turn:openrelay.metered.ca:443',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+    },
+    {
+        urls: 'turn:openrelay.metered.ca:443?transport=tcp',
+        username: 'openrelayproject',
+        credential: 'openrelayproject',
+    },
 ];
 
 function loadNativeWebRTC(): WebRTCAdapter | null {
@@ -95,7 +110,11 @@ export class WebRTCVoiceSession {
 
             this.pc = new this.adapter.RTCPeerConnection({
                 iceServers: ICE_SERVERS,
+                iceCandidatePoolSize: 10,
             });
+
+            // Kích hoạt chế độ âm thanh cuộc gọi trên Android/iOS ngay khi khởi tạo
+            this.ensureInCallManagerStarted(true);
 
             let hasLocalMic = false;
             try {
@@ -164,6 +183,24 @@ export class WebRTCVoiceSession {
         }
     }
 
+    private ensureInCallManagerStarted(defaultSpeaker = true) {
+        if (Platform.OS === 'web') return;
+        try {
+            const pkg = 'react-native-incall-manager';
+            // eslint-disable-next-line @typescript-eslint/no-var-requires
+            const InCallManager = require(pkg)?.default || require(pkg);
+            if (InCallManager) {
+                if (!this.inCallManagerStarted && typeof InCallManager.start === 'function') {
+                    InCallManager.start({ media: 'audio' });
+                    this.inCallManagerStarted = true;
+                }
+                InCallManager.setForceSpeakerphoneOn?.(defaultSpeaker);
+            }
+        } catch {
+            // Chưa cài react-native-incall-manager
+        }
+    }
+
     private attachRemoteStream(stream: any) {
         this.remoteStream = stream;
         if (Platform.OS === 'web' && typeof document !== 'undefined') {
@@ -176,6 +213,8 @@ export class WebRTCVoiceSession {
             }
             this.remoteAudioEl.srcObject = stream;
             this.remoteAudioEl.play().catch(() => {});
+        } else {
+            this.ensureInCallManagerStarted(true);
         }
     }
 

@@ -2255,19 +2255,19 @@ export default function PaymentMethodsScreen() {
                                 style={{
                                     padding: 18,
                                     borderRadius: 18,
-                                    backgroundColor: '#fef2f2',
+                                    backgroundColor: colors.surfaceContainer,
                                     borderWidth: 1.5,
-                                    borderColor: '#fca5a5',
+                                    borderColor: 'rgba(239, 68, 68, 0.45)',
                                     alignItems: 'center',
                                     gap: 12,
                                     marginVertical: 16,
                                 }}
                             >
                                 <AlertCircle size={32} color="#ef4444" />
-                                <Text style={{ fontSize: 15, fontWeight: '800', color: '#991b1b', textAlign: 'center' }}>
+                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.error, textAlign: 'center' }}>
                                     Chưa có phương thức thanh toán
                                 </Text>
-                                <Text style={{ fontSize: 13, color: '#7f1d1d', textAlign: 'center', lineHeight: 18 }}>
+                                <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 18 }}>
                                     Bạn cần liên kết ít nhất một phương thức thanh toán điện tử (Thẻ ATM, Visa/Mastercard hoặc Ví điện tử) trước khi thực hiện nạp tiền.
                                 </Text>
                                 <TouchableOpacity
@@ -2772,16 +2772,16 @@ export default function PaymentMethodsScreen() {
                                     style={{
                                         padding: 14,
                                         borderRadius: 16,
-                                        backgroundColor: '#fef2f2',
+                                        backgroundColor: colors.surfaceContainer,
                                         borderWidth: 1.5,
-                                        borderColor: '#fca5a5',
+                                        borderColor: 'rgba(239, 68, 68, 0.45)',
                                         alignItems: 'center',
                                         gap: 10,
                                         marginBottom: 16,
                                     }}
                                 >
                                     <AlertCircle size={24} color="#ef4444" />
-                                    <Text style={{ fontSize: 13, fontWeight: '600', color: '#991b1b', textAlign: 'center' }}>
+                                    <Text style={{ fontSize: 13, fontWeight: '600', color: colors.error, textAlign: 'center' }}>
                                         Bạn chưa có tài khoản ngân hàng hoặc ví điện tử liên kết để nhận tiền.
                                     </Text>
                                     <TouchableOpacity

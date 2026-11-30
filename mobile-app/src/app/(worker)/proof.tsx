@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { View, Text, TouchableOpacity, Alert, ActivityIndicator } from 'react-native';
+import { View, Text, TouchableOpacity, Alert, ActivityIndicator, ScrollView } from 'react-native';
 import { Image } from 'expo-image';
 import { SafeAreaView } from 'react-native-safe-area-context';
 import { LinearGradient } from 'expo-linear-gradient';
@@ -233,7 +233,11 @@ export default function WorkerProofScreen() {
 
     return (
         <SafeAreaView style={{ flex: 1, backgroundColor: colors.background }}>
-            <View style={{ flex: 1, justifyContent: 'space-between', padding: 24 }}>
+            <ScrollView
+                style={{ flex: 1 }}
+                contentContainerStyle={{ flexGrow: 1, justifyContent: 'space-between', padding: 24, paddingBottom: 40 }}
+                showsVerticalScrollIndicator={false}
+            >
                 <View>
                     <TouchableOpacity
                         onPress={() => {
@@ -366,11 +370,11 @@ export default function WorkerProofScreen() {
                         <Text style={{ fontSize: 13.5, fontWeight: '800', color: colors.text }}>
                             {language === 'vi' ? 'Hóa đơn thù lao ca làm việc' : 'Earnings Invoice'}
                         </Text>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <Text style={{ fontSize: 12, color: colors.textSecondary }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8 }}>
+                            <Text style={{ flex: 1, fontSize: 12, color: colors.textSecondary }}>
                                 {language === 'vi' ? 'Giá gốc dịch vụ / Tiền công:' : 'Base Service Wage:'}
                             </Text>
-                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, flexShrink: 0 }}>
                                 {wage.toLocaleString('vi-VN')} đ
                             </Text>
                         </View>
@@ -389,24 +393,24 @@ export default function WorkerProofScreen() {
                                 </Text>
                             </View>
                         )}
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', paddingTop: 6, borderTopWidth: 1, borderColor: colors.border }}>
-                            <Text style={{ fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', gap: 8, paddingTop: 6, borderTopWidth: 1, borderColor: colors.border }}>
+                            <Text style={{ flex: 1, fontSize: 12, fontWeight: '600', color: colors.textSecondary }}>
                                 {language === 'vi' ? 'Khách hàng thanh toán:' : 'Client payment:'}
                             </Text>
-                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text }}>
+                            <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, flexShrink: 0 }}>
                                 {customerPayAmount.toLocaleString('vi-VN')} đ
                             </Text>
                         </View>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 12, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0', gap: 10 }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', padding: 12, borderRadius: 12, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: 'rgba(16, 185, 129, 0.45)', gap: 10 }}>
                             <View style={{ flex: 1 }}>
-                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: '#047857' }}>
+                                <Text style={{ fontSize: 12.5, fontWeight: '800', color: colors.success }}>
                                     {language === 'vi' ? 'Thù lao thợ nhận (Giá gốc ban đầu):' : 'Worker Total Earnings:'}
                                 </Text>
-                                <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                <Text style={{ fontSize: 10.5, color: colors.textSecondary, marginTop: 2 }}>
                                     {language === 'vi' ? '✓ Giữ nguyên 100% không bị trừ theo voucher của khách' : '✓ Untouched by client voucher'}
                                 </Text>
                             </View>
-                            <Text style={{ fontSize: 16, fontWeight: '800', color: '#047857', flexShrink: 0 }}>
+                            <Text style={{ fontSize: 16, fontWeight: '800', color: colors.success, flexShrink: 0 }}>
                                 {wage.toLocaleString('vi-VN')} đ
                             </Text>
                         </View>
@@ -422,7 +426,7 @@ export default function WorkerProofScreen() {
                                     marginTop: 12,
                                     padding: 16,
                                     borderRadius: 18,
-                                    backgroundColor: cashConfirmed ? '#ecfdf5' : '#fffbeb',
+                                    backgroundColor: colors.surface,
                                     borderWidth: 1.5,
                                     borderColor: cashConfirmed ? '#10b981' : '#f59e0b',
                                     flexDirection: 'row',
@@ -438,7 +442,7 @@ export default function WorkerProofScreen() {
                                 <Square size={22} color="#d97706" />
                             )}
                             <View style={{ flex: 1, gap: 2 }}>
-                                <Text style={{ fontSize: 13, fontWeight: '700', color: '#0f172a', lineHeight: 19 }}>
+                                <Text style={{ fontSize: 13, fontWeight: '700', color: colors.text, lineHeight: 19 }}>
                                     {language === 'vi'
                                         ? `Tôi xác nhận đã nhận đủ ${customerPayAmount.toLocaleString('vi-VN')}đ tiền mặt từ người thuê.`
                                         : `I confirm I have received ${customerPayAmount.toLocaleString('vi-VN')} VND in cash from the client.`}
@@ -456,12 +460,12 @@ export default function WorkerProofScreen() {
                                 marginTop: 12,
                                 padding: 14,
                                 borderRadius: 16,
-                                backgroundColor: '#eff6ff',
+                                backgroundColor: colors.primaryFixed,
                                 borderWidth: 1,
-                                borderColor: '#bfdbfe',
+                                borderColor: colors.border,
                             }}
                         >
-                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: '#1d4ed8', lineHeight: 18 }}>
+                            <Text style={{ fontSize: 12.5, fontWeight: '700', color: colors.primary, lineHeight: 18 }}>
                                 {language === 'vi'
                                     ? `Đơn thanh toán Online: Tiền công thực nhận ${netEarnings.toLocaleString('vi-VN')}đ (tính trên giá gốc ${wage.toLocaleString('vi-VN')}đ, trừ 10% phí) sẽ được cộng vào Ví JobFlash để bạn rút bất cứ lúc nào.`
                                     : `Online Payment: Net earnings of ${netEarnings.toLocaleString('vi-VN')} VND will be credited to your JobFlash Wallet for withdrawal anytime.`}
@@ -500,7 +504,7 @@ export default function WorkerProofScreen() {
                         )}
                     </LinearGradient>
                 </TouchableOpacity>
-            </View>
+            </ScrollView>
         </SafeAreaView>
     );
 }

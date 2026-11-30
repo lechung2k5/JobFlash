@@ -774,19 +774,19 @@ export default function ServicePaymentMethodCard({
                                 style={{
                                     padding: 18,
                                     borderRadius: 18,
-                                    backgroundColor: '#fef2f2',
+                                    backgroundColor: colors.surfaceContainer,
                                     borderWidth: 1.5,
-                                    borderColor: '#fca5a5',
+                                    borderColor: 'rgba(239, 68, 68, 0.45)',
                                     alignItems: 'center',
                                     gap: 12,
                                     marginVertical: 14,
                                 }}
                             >
                                 <AlertCircle size={32} color="#ef4444" />
-                                <Text style={{ fontSize: 15, fontWeight: '800', color: '#991b1b', textAlign: 'center' }}>
+                                <Text style={{ fontSize: 15, fontWeight: '800', color: colors.error, textAlign: 'center' }}>
                                     Chưa có phương thức thanh toán
                                 </Text>
-                                <Text style={{ fontSize: 13, color: '#7f1d1d', textAlign: 'center', lineHeight: 18 }}>
+                                <Text style={{ fontSize: 13, color: colors.textSecondary, textAlign: 'center', lineHeight: 18 }}>
                                     Bạn cần liên kết thẻ ngân hàng hoặc ví điện tử trước khi nạp tiền vào ví JobFlash.
                                 </Text>
                                 <TouchableOpacity

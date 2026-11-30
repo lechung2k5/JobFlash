@@ -454,11 +454,11 @@ export default function LoginScreen() {
                 <View style={{
                     width: '100%',
                     maxWidth: 400,
-                    backgroundColor: '#FFFFFF',
+                    backgroundColor: colors.card,
                     borderRadius: 20,
                     padding: 24,
                     borderWidth: 1,
-                    borderColor: '#E2E8F0',
+                    borderColor: colors.border,
                     alignItems: 'center',
                     shadowColor: '#000',
                     shadowOffset: { width: 0, height: 10 },
@@ -471,7 +471,7 @@ export default function LoginScreen() {
                         width: 64,
                         height: 64,
                         borderRadius: 32,
-                        backgroundColor: '#FEE2E2',
+                        backgroundColor: 'rgba(239, 68, 68, 0.16)',
                         alignItems: 'center',
                         justifyContent: 'center',
                         marginBottom: 16,
@@ -480,7 +480,7 @@ export default function LoginScreen() {
                     </View>
 
                     {/* Tiêu đề chính & Cảnh báo */}
-                    <Text style={{ fontSize: 18, fontWeight: '800', color: '#0F172A', textAlign: 'center', marginBottom: 4 }}>
+                    <Text style={{ fontSize: 18, fontWeight: '800', color: colors.text, textAlign: 'center', marginBottom: 4 }}>
                         Đăng nhập không thành công
                     </Text>
                     <Text style={{ fontSize: 13, fontWeight: '700', color: '#EF4444', textAlign: 'center', marginBottom: 16 }}>
@@ -490,43 +490,43 @@ export default function LoginScreen() {
                     {/* Khối thông tin chi tiết */}
                     <View style={{
                         width: '100%',
-                        backgroundColor: '#F8FAFC',
+                        backgroundColor: colors.surfaceContainer,
                         borderRadius: 14,
                         borderWidth: 1,
-                        borderColor: '#E2E8F0',
+                        borderColor: colors.border,
                         padding: 14,
                         marginBottom: 14,
                     }}>
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Tài khoản:</Text>
-                            <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
-                                {lockedInfo.phone} <Text style={{ color: '#64748B', fontWeight: '500' }}>({lockedInfo.role === 'WORKER' ? 'Thợ' : 'Người thuê'})</Text>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '500' }}>Tài khoản:</Text>
+                            <Text style={{ flex: 1, textAlign: 'right', fontSize: 12, color: colors.text, fontWeight: '700', fontFamily: Platform.OS === 'ios' ? 'Menlo' : 'monospace' }}>
+                                {lockedInfo.phone} <Text style={{ color: colors.textSecondary, fontWeight: '500' }}>({lockedInfo.role === 'WORKER' ? 'Thợ' : 'Người thuê'})</Text>
                             </Text>
                         </View>
 
                         <View style={{ marginBottom: 8 }}>
-                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500', marginBottom: 2 }}>Lý do khóa:</Text>
-                            <Text style={{ fontSize: 12, color: '#DC2626', fontWeight: '600', lineHeight: 17 }}>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '500', marginBottom: 2 }}>Lý do khóa:</Text>
+                            <Text style={{ fontSize: 12, color: '#EF4444', fontWeight: '600', lineHeight: 17 }}>
                                 {lockedInfo.reason || 'Vi phạm điều khoản và quy định dịch vụ JobFlash'}
                             </Text>
                         </View>
 
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 8 }}>
-                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Thời hạn áp dụng:</Text>
-                            <Text style={{ fontSize: 12, color: '#0F172A', fontWeight: '700' }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, marginBottom: 8 }}>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '500' }}>Thời hạn áp dụng:</Text>
+                            <Text style={{ flex: 1, textAlign: 'right', fontSize: 12, color: colors.text, fontWeight: '700' }}>
                                 {lockedInfo.lockedUntil
                                     ? `Tạm khóa đến ${new Date(lockedInfo.lockedUntil).toLocaleString('vi-VN', { hour: '2-digit', minute: '2-digit', day: '2-digit', month: '2-digit', year: 'numeric' })}`
                                     : 'Khóa vĩnh viễn'}
                             </Text>
                         </View>
 
-                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 8 }}>
-                            <Text style={{ fontSize: 12, color: '#64748B', fontWeight: '500' }}>Số dư Ví JobFlash:</Text>
-                            <Text style={{ fontSize: 12, color: '#059669', fontWeight: '800' }}>
+                        <View style={{ flexDirection: 'row', justifyContent: 'space-between', gap: 8, borderTopWidth: 1, borderTopColor: colors.border, paddingTop: 8 }}>
+                            <Text style={{ fontSize: 12, color: colors.textSecondary, fontWeight: '500' }}>Số dư Ví JobFlash:</Text>
+                            <Text style={{ fontSize: 12, color: colors.success, fontWeight: '800' }}>
                                 {Number(lockedInfo.walletBalance || 0).toLocaleString('vi-VN')} đ
                             </Text>
                         </View>
-                        <Text style={{ fontSize: 10, color: '#94A3B8', fontStyle: 'italic', marginTop: 2, textAlign: 'right' }}>
+                        <Text style={{ fontSize: 10, color: colors.textTertiary, fontStyle: 'italic', marginTop: 2, textAlign: 'right' }}>
                             (Được bảo lưu an toàn trên hệ thống)
                         </Text>
                     </View>
@@ -534,7 +534,7 @@ export default function LoginScreen() {
                     {/* Văn bản hướng dẫn */}
                     <Text style={{
                         fontSize: 11,
-                        color: '#64748B',
+                        color: colors.textSecondary,
                         textAlign: 'center',
                         lineHeight: 16,
                         marginBottom: 20,
@@ -577,16 +577,16 @@ export default function LoginScreen() {
                             }}
                             style={{
                                 width: '100%',
-                                backgroundColor: '#FFFFFF',
+                                backgroundColor: colors.surfaceContainer,
                                 borderWidth: 1,
-                                borderColor: '#CBD5E1',
+                                borderColor: colors.border,
                                 borderRadius: 12,
                                 paddingVertical: 12,
                                 alignItems: 'center',
                                 justifyContent: 'center',
                             }}
                         >
-                            <Text style={{ color: '#475569', fontSize: 14, fontWeight: '600' }}>
+                            <Text style={{ color: colors.text, fontSize: 14, fontWeight: '600' }}>
                                 Đã hiểu
                             </Text>
                         </TouchableOpacity>

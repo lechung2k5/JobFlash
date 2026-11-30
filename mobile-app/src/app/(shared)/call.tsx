@@ -81,7 +81,7 @@ export default function InAppCallScreen() {
     const [webrtcSupported] = useState(() => WebRTCVoiceSession.isSupported());
     const [callDuration, setCallDuration] = useState(0);
     const [isMuted, setIsMuted] = useState(false);
-    const [isSpeaker, setIsSpeaker] = useState(Platform.OS === 'web');
+    const [isSpeaker, setIsSpeaker] = useState(true);
 
     const webrtcRef = useRef<WebRTCVoiceSession | null>(null);
     const waveAnim1 = useRef(new Animated.Value(1)).current;

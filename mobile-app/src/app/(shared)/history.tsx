@@ -621,15 +621,15 @@ export default function JobHistoryScreen() {
                                         )}
                                         {roleTab === 'requester' && selectedItem.statusGroup === 'COMPLETED' && selectedItem.workers?.length > 0 && (
                                             selectedItem.hasRated ? (
-                                                <View style={{ padding: 12, borderRadius: 14, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', gap: 4 }}>
+                                                <View style={{ padding: 12, borderRadius: 14, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: 'rgba(245, 158, 11, 0.45)', gap: 4 }}>
                                                     <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
                                                         <Star size={15} color="#f59e0b" fill="#f59e0b" />
-                                                        <Text style={{ fontSize: 13, fontWeight: '800', color: '#b45309' }}>
+                                                        <Text style={{ flex: 1, fontSize: 13, fontWeight: '800', color: colors.warning }}>
                                                             {language === 'vi' ? `Đánh giá đã gửi: ${selectedItem.avgRating}/5 sao` : `Your Rating: ${selectedItem.avgRating}/5`}
                                                         </Text>
                                                     </View>
                                                     {!!selectedItem.ratingComment && (
-                                                        <Text style={{ fontSize: 12, color: '#78350f' }}>
+                                                        <Text style={{ fontSize: 12, color: colors.textSecondary }}>
                                                             “{selectedItem.ratingComment}”
                                                         </Text>
                                                     )}
