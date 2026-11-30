@@ -1,6 +1,6 @@
 import '../global.css';
 import React, { useEffect, useRef } from 'react';
-import { Alert, Platform } from 'react-native';
+import { Alert, AppState, Platform } from 'react-native';
 import { Stack, useRouter, usePathname } from 'expo-router';
 import { StatusBar } from 'expo-status-bar';
 import { ThemeProvider, useAppTheme } from '../constants/theme';
@@ -106,7 +106,19 @@ function AppNavigator() {
             });
         });
 
+        const appStateSub =
+            Platform.OS !== 'web'
+                ? AppState.addEventListener('change', (nextState) => {
+                      if (nextState === 'active') {
+                          SocketClient.emit('user:join', { userId: currentUserId });
+                      } else if (nextState === 'background') {
+                          SocketClient.emit('user:offline', { userId: currentUserId });
+                      }
+                  })
+                : null;
+
         return () => {
+            appStateSub?.remove();
             offConnect();
             offCall();
             offForceLogout();

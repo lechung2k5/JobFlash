@@ -444,7 +444,7 @@ export class AdminService {
   }
 
   async getAllUsers() {
-    return this.prisma.user.findMany({
+    const users = await this.prisma.user.findMany({
       orderBy: { createdAt: 'desc' },
       include: {
         workerProfile: true,
@@ -472,6 +472,17 @@ export class AdminService {
           },
         },
       },
+    });
+
+    return users.map((u) => {
+      const isWorker = u.activeRole === 'worker';
+      const isOnline = isWorker
+        ? Boolean(u.workerProfile?.isOnline)
+        : this.realtimeGateway?.isUserOnline(u.id) ?? false;
+      return {
+        ...u,
+        isOnline,
+      };
     });
   }
 

@@ -115,8 +115,8 @@ export default function LoginScreen() {
             Alert.alert(
                 language === 'vi' ? 'Đã gửi mã xác nhận' : 'OTP Sent',
                 language === 'vi'
-                    ? `Mã xác thực OTP đã được gửi về Cổng quản lý OTP Admin tại http://localhost:5173/otp.\n(Mã thử nghiệm nhanh: 123456)`
-                    : `OTP code has been sent to the Admin OTP Console at http://localhost:5173/otp.`
+                    ? 'Mã xác thực OTP đã được gửi về số điện thoại của bạn. Vui lòng kiểm tra và nhập mã để tiếp tục.'
+                    : 'A verification OTP code has been sent to your phone number. Please check and enter the code to continue.'
             );
         } catch (e: any) {
             console.warn('Lỗi kết nối Backend:', e);

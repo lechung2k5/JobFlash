@@ -50,6 +50,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
       set.delete(client.id);
       if (set.size === 0) {
         this.userSockets.delete(userId);
+        this.server.to('admin_room').emit('admin:user_status_changed', {
+          userId,
+          isOnline: false,
+          timestamp: Date.now(),
+        });
       }
     }
 
@@ -95,8 +100,35 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
         this.userSockets.set(userId, new Set());
       }
       this.userSockets.get(userId)!.add(client.id);
+      this.server.to('admin_room').emit('admin:user_status_changed', {
+        userId,
+        isOnline: true,
+        timestamp: Date.now(),
+      });
     }
     return { status: 'joined', room: `user_${userId}` };
+  }
+
+  // 1a-offline. Người dùng đưa app xuống nền / tạm rời app
+  @SubscribeMessage('user:offline')
+  handleUserOffline(
+    @ConnectedSocket() client: Socket,
+    @MessageBody() body: string | { userId?: string },
+  ) {
+    const userId = (typeof body === 'string' ? body : body?.userId) || client.data?.userId;
+    if (userId && this.userSockets.has(userId)) {
+      const set = this.userSockets.get(userId)!;
+      set.delete(client.id);
+      if (set.size === 0) {
+        this.userSockets.delete(userId);
+        this.server.to('admin_room').emit('admin:user_status_changed', {
+          userId,
+          isOnline: false,
+          timestamp: Date.now(),
+        });
+      }
+    }
+    return { status: 'offline' };
   }
 
   // 1a-logout. Người dùng đăng xuất khỏi ứng dụng
@@ -109,6 +141,11 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
     if (userId) {
       this.userSockets.delete(userId);
       client.leave(`user_${userId}`);
+      this.server.to('admin_room').emit('admin:user_status_changed', {
+        userId,
+        isOnline: false,
+        timestamp: Date.now(),
+      });
       if (client.data?.workerId) {
         client.leave(`worker_${client.data.workerId}`);
       }
@@ -129,6 +166,7 @@ export class RealtimeGateway implements OnGatewayConnection, OnGatewayDisconnect
   @SubscribeMessage('admin:join')
   handleAdminJoin(@ConnectedSocket() client: Socket) {
     client.join('admin_room');
+    client.emit('admin:online_users', this.getOnlineUserIds());
     return { status: 'joined', room: 'admin_room' };
   }
 

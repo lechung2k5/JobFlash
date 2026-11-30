@@ -295,11 +295,15 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
         setSocketConnected(false);
       });
 
-      // Nhận danh sách user IDs đang giữ socket kết nối (chỉ bật thêm, không ghi đè tắt của thợ đã bật Sẵn sàng qua API)
+      // Nhận danh sách người thuê đang giữ socket kết nối trong app
       socket.on('admin:online_users', (onlineUserIds: string[]) => {
         if (Array.isArray(onlineUserIds)) {
           setUsersState((prev) =>
-            prev.map((u) => (onlineUserIds.includes(u.id) ? { ...u, isOnline: true } : u))
+            prev.map((u) =>
+              u.role === 'CUSTOMER'
+                ? { ...u, isOnline: onlineUserIds.includes(u.id) }
+                : u
+            )
           );
         }
       });
@@ -309,9 +313,22 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
         applyOnlineStatus(payload?.workerId, Boolean(payload?.isOnline));
       });
 
-      // Cập nhật ngay khi người dùng đăng nhập vào app hoặc ngắt kết nối
+      // Cập nhật ngay khi người thuê vào/thoát app hoặc đăng xuất
       socket.on('admin:user_status_changed', (payload: { userId?: string; isOnline?: boolean }) => {
-        applyOnlineStatus(payload?.userId, Boolean(payload?.isOnline));
+        if (!payload?.userId) return;
+        const targetIsOnline = Boolean(payload.isOnline);
+        setUsersState((prev) =>
+          prev.map((u) =>
+            u.id === payload.userId && u.role === 'CUSTOMER'
+              ? { ...u, isOnline: targetIsOnline }
+              : u
+          )
+        );
+        setSelectedUser((prev) =>
+          prev && prev.id === payload.userId && prev.role === 'CUSTOMER'
+            ? { ...prev, isOnline: targetIsOnline }
+            : prev
+        );
       });
 
       // Tự động cập nhật tài khoản, eKYC & đơn hàng khi có thay đổi qua Socket.io

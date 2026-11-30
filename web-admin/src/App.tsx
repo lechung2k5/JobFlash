@@ -374,6 +374,28 @@ const AdminApp: React.FC = () => {
         }
         scheduleRefresh();
       });
+      socket.on('admin:online_users', (onlineUserIds: string[]) => {
+        if (Array.isArray(onlineUserIds)) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.role === 'CUSTOMER'
+                ? { ...u, isOnline: onlineUserIds.includes(u.id) }
+                : u
+            )
+          );
+        }
+      });
+      socket.on('admin:user_status_changed', (payload: { userId?: string; isOnline?: boolean }) => {
+        if (payload?.userId) {
+          setUsers((prev) =>
+            prev.map((u) =>
+              u.id === payload.userId && u.role === 'CUSTOMER'
+                ? { ...u, isOnline: Boolean(payload.isOnline) }
+                : u
+            )
+          );
+        }
+      });
       socket.on('users:updated', scheduleRefresh);
       socket.on('admin:accounts_updated', scheduleRefresh);
       socket.on('kyc:updated', scheduleRefresh);

@@ -2706,7 +2706,7 @@ export default function VanChuyenJobScreen() {
                                                 </Text>
 
                                                 <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 4 }}>
-                                                    <Text style={{ fontSize: 11, color: colors.textSecondary }}>
+                                                    <Text style={{ flex: 1, flexShrink: 1, fontSize: 11, color: colors.textSecondary, marginRight: 8 }}>
                                                         {v.expiryText}
                                                     </Text>
 
