@@ -600,14 +600,27 @@ export class JobsService {
         throw new BadRequestException('Công việc này đã đủ số lượng thợ nhận.');
       }
 
-      // Tạo Assignment cho thợ
-      const assignment = await tx.jobAssignment.create({
-        data: {
-          jobId,
-          workerId,
-          status: AssignmentStatus.ASSIGNED,
-        },
+      // Kiểm tra xem thợ đã từng nhận cuốc này chưa (tránh lỗi P2002 500 khi bấm đúp)
+      const existingAssignment = await tx.jobAssignment.findFirst({
+        where: { jobId, workerId },
       });
+      if (existingAssignment && existingAssignment.status !== AssignmentStatus.CANCELLED) {
+        throw new BadRequestException('Bạn đã nhận công việc này rồi.');
+      }
+
+      // Tạo hoặc kích hoạt lại Assignment cho thợ
+      const assignment = existingAssignment
+        ? await tx.jobAssignment.update({
+            where: { id: existingAssignment.id },
+            data: { status: AssignmentStatus.ASSIGNED, cancelledAt: null },
+          })
+        : await tx.jobAssignment.create({
+            data: {
+              jobId,
+              workerId,
+              status: AssignmentStatus.ASSIGNED,
+            },
+          });
 
       // Tăng số thợ đã nhận & lấy toàn bộ danh sách thợ đã nhận (hỗ trợ đơn nhiều người)
       const updatedJob = await tx.job.update({
@@ -667,7 +680,11 @@ export class JobsService {
     });
 
     // Bắn thông báo Realtime sang phòng Radar của Người thuê
-    this.realtimeGateway.notifyJobAccepted(jobId, result);
+    try {
+      this.realtimeGateway.notifyJobAccepted(jobId, result);
+    } catch {
+      // Không làm lỗi response nếu socket emit gặp sự cố
+    }
     return result;
   }
 
