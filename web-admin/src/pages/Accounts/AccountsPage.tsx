@@ -176,8 +176,9 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
   const [cancelToast, setCancelToast] = useState<string | null>(null);
 
   // 1. Tải danh sách tài khoản từ Backend API
-  const handleRefreshBackend = async () => {
-    setIsSyncing(true);
+  const handleRefreshBackend = async (silent: boolean | unknown = false) => {
+    const isSilent = silent === true;
+    if (!isSilent) setIsSyncing(true);
     try {
       const res = await adminFetch(`${ADMIN_API}/users`);
       if (res.ok) {
@@ -227,21 +228,54 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
           setUsersState(mappedUsers);
           if (onSyncUsers) onSyncUsers(mappedUsers);
           setSyncStatus('Socket Realtime & PostgreSQL Live');
-          setCancelToast('Làm mới danh sách tài khoản thành công!');
+          if (!isSilent) {
+            setCancelToast('Làm mới danh sách tài khoản thành công!');
+          }
           return;
         }
       }
     } catch {
       // Giữ nguyên dữ liệu cục bộ
     } finally {
-      setIsSyncing(false);
-      setTimeout(() => setCancelToast(null), 3500);
+      if (!isSilent) {
+        setIsSyncing(false);
+        setTimeout(() => setCancelToast(null), 3500);
+      }
     }
   };
 
+  // Đồng bộ khi prop users từ App.tsx cập nhật qua Socket/Realtime
+  useEffect(() => {
+    if (Array.isArray(users) && users.length > 0) {
+      setUsersState(users);
+      setSelectedUser((prev) => {
+        if (!prev) return null;
+        return users.find((u) => u.id === prev.id) || prev;
+      });
+    }
+  }, [users]);
+
   // 2. Kết nối Socket.io Realtime quản lý tài khoản & theo dõi trạng thái Online
   useEffect(() => {
-    handleRefreshBackend();
+    handleRefreshBackend(true);
+
+    let refreshTimer: any = null;
+    const scheduleSilentRefresh = () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
+      refreshTimer = setTimeout(() => {
+        handleRefreshBackend(true);
+      }, 250);
+    };
+
+    const applyOnlineStatus = (targetUserId: string | undefined, isOnline: boolean) => {
+      if (!targetUserId) return;
+      setUsersState((prev) =>
+        prev.map((u) => (u.id === targetUserId ? { ...u, isOnline } : u))
+      );
+      setSelectedUser((prev) =>
+        prev && prev.id === targetUserId ? { ...prev, isOnline } : prev
+      );
+    };
 
     const socketUrl = BACKEND_URL;
     let socket: Socket | null = null;
@@ -261,45 +295,39 @@ export const AccountsPage: React.FC<AccountsPageProps> = ({
         setSocketConnected(false);
       });
 
-      // Nhận danh sách user IDs đang Online
+      // Nhận danh sách user IDs đang giữ socket kết nối (chỉ bật thêm, không ghi đè tắt của thợ đã bật Sẵn sàng qua API)
       socket.on('admin:online_users', (onlineUserIds: string[]) => {
         if (Array.isArray(onlineUserIds)) {
           setUsersState((prev) =>
-            prev.map((u) => ({
-              ...u,
-              isOnline: onlineUserIds.includes(u.id),
-            }))
+            prev.map((u) => (onlineUserIds.includes(u.id) ? { ...u, isOnline: true } : u))
           );
         }
       });
 
-      // Cập nhật ngay khi người dùng đăng nhập vào app hoặc ngắt kết nối
-      socket.on('admin:user_status_changed', (payload: { userId: string; isOnline: boolean }) => {
-        setUsersState((prev) =>
-          prev.map((u) => {
-            if (u.id === payload.userId) {
-              return { ...u, isOnline: payload.isOnline };
-            }
-            return u;
-          })
-        );
-        setSelectedUser((prev) => {
-          if (prev && prev.id === payload.userId) {
-            return { ...prev, isOnline: payload.isOnline };
-          }
-          return prev;
-        });
+      // Cập nhật ngay khi thợ bật/tắt Sẵn sàng hoặc mất kết nối
+      socket.on('workers:status_updated', (payload: { workerId?: string; isOnline?: boolean }) => {
+        applyOnlineStatus(payload?.workerId, Boolean(payload?.isOnline));
       });
 
-      // Cập nhật tài khoản & đơn hàng toàn diện
-      socket.on('admin:accounts_updated', () => {
-        handleRefreshBackend();
+      // Cập nhật ngay khi người dùng đăng nhập vào app hoặc ngắt kết nối
+      socket.on('admin:user_status_changed', (payload: { userId?: string; isOnline?: boolean }) => {
+        applyOnlineStatus(payload?.userId, Boolean(payload?.isOnline));
       });
+
+      // Tự động cập nhật tài khoản, eKYC & đơn hàng khi có thay đổi qua Socket.io
+      socket.on('admin:accounts_updated', scheduleSilentRefresh);
+      socket.on('users:updated', scheduleSilentRefresh);
+      socket.on('kyc:updated', scheduleSilentRefresh);
+      socket.on('jobs:updated', scheduleSilentRefresh);
+      socket.on('admin:orders_updated', scheduleSilentRefresh);
+      socket.on('admin:order_created', scheduleSilentRefresh);
+      socket.on('admin:order_status_changed', scheduleSilentRefresh);
     } catch (err) {
       console.warn('[WebAdmin] Lỗi kết nối Socket.io:', err);
     }
 
     return () => {
+      if (refreshTimer) clearTimeout(refreshTimer);
       socket?.disconnect();
     };
   }, []);
