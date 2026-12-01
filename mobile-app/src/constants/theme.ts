@@ -144,7 +144,7 @@ export const SHADOWS = {
         shadowOffset: { width: 0, height: 2 },
         shadowOpacity: 0.05,
         shadowRadius: 6,
-        elevation: 2,
+        elevation: Platform.OS === 'android' ? 0 : 2,
     },
     electricGlow: {
         shadowColor: '#2563eb',
@@ -158,14 +158,14 @@ export const SHADOWS = {
         shadowOffset: { width: 0, height: 4 },
         shadowOpacity: 0.08,
         shadowRadius: 12,
-        elevation: 3,
+        elevation: Platform.OS === 'android' ? 0 : 3,
     },
     floating: {
         shadowColor: '#0f172a',
         shadowOffset: { width: 0, height: 10 },
         shadowOpacity: 0.15,
         shadowRadius: 20,
-        elevation: 10,
+        elevation: Platform.OS === 'android' ? 0 : 10,
     },
 };
 

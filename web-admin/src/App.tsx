@@ -10,6 +10,7 @@ import { InvoicesPage } from './pages/Invoices/InvoicesPage';
 import { PromotionsPage } from './pages/Promotions/PromotionsPage';
 import { BannersPage } from './pages/Banners/BannersPage';
 import { OtpPage } from './pages/Otp/OtpPage';
+import { IntroLandingPage } from './pages/Intro/IntroLandingPage';
 import initialPromotionsData from './data/promotions.json';
 import initialBannersData from './data/banners.json';
 import {
@@ -703,6 +704,29 @@ const AdminApp: React.FC = () => {
 };
 
 export default function App() {
+  const [pathname, setPathname] = useState(() =>
+    typeof window !== 'undefined' ? window.location.pathname.replace(/\/+$/, '') || '/' : '/'
+  );
+
+  useEffect(() => {
+    const onPopState = () => {
+      setPathname(window.location.pathname.replace(/\/+$/, '') || '/');
+    };
+    window.addEventListener('popstate', onPopState);
+    return () => window.removeEventListener('popstate', onPopState);
+  }, []);
+
+  if (pathname === '/gioi-thieu') {
+    return (
+      <IntroLandingPage
+        onGoToAdmin={() => {
+          window.history.pushState({}, '', '/');
+          setPathname('/');
+        }}
+      />
+    );
+  }
+
   return (
     <AuthProvider>
       <AdminApp />

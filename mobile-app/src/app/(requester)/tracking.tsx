@@ -82,6 +82,69 @@ export default function RequesterTrackingScreen() {
         SocketClient.emit('job:join_room', { jobId: activeJob.id });
 
         const unsubscribers: Array<() => void> = [];
+        let completedHandled = activeJob.step === 4;
+
+        const handleCompleted = (payload: { jobId?: string; workerId?: string; proofImageUrl?: string }) => {
+            if (payload?.jobId && payload.jobId !== activeJob.id) return;
+            setStep(4);
+            if (payload.proofImageUrl) {
+                setProofImageUrl(payload.proofImageUrl, payload.workerId);
+            }
+            if (completedHandled) return;
+            completedHandled = true;
+
+            if (activeJob.category === 'van-chuyen') {
+                completeJob(5, 0);
+                Alert.alert(
+                    language === 'vi' ? 'Giao hàng thành công!' : 'Delivery Completed!',
+                    language === 'vi'
+                        ? 'Tài xế đã giao hàng và chụp ảnh bàn giao tại Điểm B. Đơn vận chuyển đã tự động hoàn tất.'
+                        : 'The driver has delivered and uploaded proof at Point B. Your order is now complete.',
+                    [{ text: 'OK', onPress: () => router.replace('/(shared)/history') }]
+                );
+                return;
+            }
+            Alert.alert(
+                language === 'vi' ? 'Thợ đã hoàn thành công việc!' : 'Work Completed!',
+                language === 'vi'
+                    ? 'Thợ đã gửi ảnh nghiệm thu hiện trường. Vui lòng kiểm tra và xác nhận thanh toán.'
+                    : 'The worker has submitted the completion photo. Please review and confirm.',
+                [{ text: language === 'vi' ? 'Xem & Nghiệm thu' : 'Review', onPress: () => setShowSettlementModal(true) }]
+            );
+        };
+
+        const syncJobFromServer = () => {
+            JobFlashAPI.jobs
+                .getJobById(activeJob.id)
+                .then((job) => {
+                    if (!job) return;
+                    const assignments = Array.isArray(job.assignments) ? job.assignments : [];
+                    const completedAss = assignments.find((a: any) => a.status === 'COMPLETED');
+                    if (job.status === 'COMPLETED' || completedAss) {
+                        handleCompleted({
+                            jobId: job.id,
+                            workerId: completedAss?.workerId,
+                            proofImageUrl: completedAss?.proofImageUrl,
+                        });
+                    }
+                })
+                .catch(() => {});
+        };
+
+        syncJobFromServer();
+
+        const offConnect = SocketClient.on('connect', () => {
+            SocketClient.emit('job:join_room', { jobId: activeJob.id });
+            syncJobFromServer();
+        });
+        unsubscribers.push(offConnect);
+
+        const offJobsUpdated = SocketClient.on('jobs:updated', (payload: any) => {
+            if (!payload?.jobId || payload.jobId === activeJob.id) {
+                syncJobFromServer();
+            }
+        });
+        unsubscribers.push(offJobsUpdated);
 
         for (const w of activeJob.workers || []) {
             const offLoc = SocketClient.on(`worker_location_${w.id}`, (data: any) => {
@@ -123,29 +186,7 @@ export default function RequesterTrackingScreen() {
         unsubscribers.push(offStatus);
 
         const offCompleted = SocketClient.on('job:completed', (payload: any) => {
-            if (payload?.jobId !== activeJob.id) return;
-            setStep(4);
-            if (payload.proofImageUrl) {
-                setProofImageUrl(payload.proofImageUrl, payload.workerId);
-            }
-            if (activeJob.category === 'van-chuyen') {
-                completeJob(5, 0);
-                Alert.alert(
-                    language === 'vi' ? 'Giao hàng thành công!' : 'Delivery Completed!',
-                    language === 'vi'
-                        ? 'Tài xế đã giao hàng và chụp ảnh bàn giao tại Điểm B. Đơn vận chuyển đã tự động hoàn tất.'
-                        : 'The driver has delivered and uploaded proof at Point B. Your order is now complete.',
-                    [{ text: 'OK', onPress: () => router.replace('/(shared)/history') }]
-                );
-                return;
-            }
-            Alert.alert(
-                language === 'vi' ? 'Thợ đã hoàn thành công việc!' : 'Work Completed!',
-                language === 'vi'
-                    ? 'Thợ đã gửi ảnh nghiệm thu hiện trường. Vui lòng kiểm tra và xác nhận thanh toán.'
-                    : 'The worker has submitted the completion photo. Please review and confirm.',
-                [{ text: language === 'vi' ? 'Xem & Nghiệm thu' : 'Review', onPress: () => setShowSettlementModal(true) }]
-            );
+            handleCompleted(payload || {});
         });
         unsubscribers.push(offCompleted);
 

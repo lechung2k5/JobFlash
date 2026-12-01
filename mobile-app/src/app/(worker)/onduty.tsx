@@ -305,8 +305,24 @@ export default function WorkerOnDutyScreen() {
         let curWLng = ${workerLng};
 
         function fitBoth() {
-            const bounds = new maplibregl.LngLatBounds([curWLng, curWLat], [${destLng}, ${destLat}]);
-            map.fitBounds(bounds, { padding: { top: 65, bottom: 85, left: 50, right: 50 }, maxZoom: 16 });
+            const dLat = ${destLat};
+            const dLng = ${destLng};
+            if (!curWLat || !curWLng) {
+                map.flyTo({ center: [dLng, dLat], zoom: 15 });
+                return;
+            }
+            const minLng = Math.min(curWLng, dLng);
+            const maxLng = Math.max(curWLng, dLng);
+            const minLat = Math.min(curWLat, dLat);
+            const maxLat = Math.max(curWLat, dLat);
+            if (Math.abs(maxLat - minLat) < 0.0005 && Math.abs(maxLng - minLng) < 0.0005) {
+                map.flyTo({ center: [(minLng + maxLng) / 2, (minLat + maxLat) / 2], zoom: 15.5 });
+                return;
+            }
+            map.fitBounds([[minLng, minLat], [maxLng, maxLat]], {
+                padding: { top: 65, bottom: 85, left: 50, right: 50 },
+                maxZoom: 16
+            });
         }
 
         map.on('load', function() {
@@ -877,11 +893,11 @@ export default function WorkerOnDutyScreen() {
                             </View>
 
                             {hasVoucher && (
-                                <View style={{ padding: 8, borderRadius: 10, backgroundColor: '#ecfdf5', borderWidth: 1, borderColor: '#a7f3d0' }}>
-                                    <Text style={{ fontSize: 11, fontWeight: '700', color: '#047857' }}>
+                                <View style={{ padding: 8, borderRadius: 10, backgroundColor: colors.surfaceContainer, borderWidth: 1, borderColor: 'rgba(16, 185, 129, 0.45)' }}>
+                                    <Text style={{ fontSize: 11, fontWeight: '700', color: colors.success }}>
                                         🎁 Khách áp dụng {voucherLabel} (-{voucherDiscountAmount.toLocaleString('vi-VN')}đ)
                                     </Text>
-                                    <Text style={{ fontSize: 10.5, color: '#059669', marginTop: 2 }}>
+                                    <Text style={{ fontSize: 10.5, color: colors.textSecondary, marginTop: 2 }}>
                                         ✓ JobFlash tài trợ 100% khuyến mãi. Thợ nhận đủ đúng số tiền ban đầu {Number(activeData.wagePerWorker || 350000).toLocaleString('vi-VN')} đ (không bị trừ theo giảm giá của khách).
                                     </Text>
                                 </View>

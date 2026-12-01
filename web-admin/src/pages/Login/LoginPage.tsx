@@ -124,6 +124,16 @@ export const LoginPage: React.FC = () => {
             </button>
           </form>
         </div>
+
+        <div className="mt-5 text-center">
+          <a
+            href="/gioi-thieu"
+            className="inline-flex items-center gap-2 glass-pill px-4 py-2 rounded-full text-xs font-semibold text-sky-300 hover:bg-white/15 transition"
+          >
+            <span>Xem trang Giới thiệu dự án (/gioi-thieu)</span>
+            <ArrowRight className="w-3.5 h-3.5" />
+          </a>
+        </div>
       </div>
     </div>
   );

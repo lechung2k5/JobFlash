@@ -84,6 +84,7 @@ export default function InAppCallScreen() {
     const [isSpeaker, setIsSpeaker] = useState(true);
 
     const webrtcRef = useRef<WebRTCVoiceSession | null>(null);
+    const sdpRetryTimerRef = useRef<any>(null);
     const waveAnim1 = useRef(new Animated.Value(1)).current;
     const waveAnim2 = useRef(new Animated.Value(1)).current;
 
@@ -152,6 +153,18 @@ export default function InAppCallScreen() {
         }
 
         if (!currentUser?.id) return;
+        SocketClient.emit('user:join', { userId: currentUser.id });
+        const offReconnect = SocketClient.on('connect', () => {
+            SocketClient.emit('user:join', { userId: currentUser.id });
+        });
+
+        const clearSdpRetry = () => {
+            if (sdpRetryTimerRef.current) {
+                clearInterval(sdpRetryTimerRef.current);
+                sdpRetryTimerRef.current = null;
+            }
+        };
+
         const offSignal = SocketClient.on(`call_signal_${currentUser.id}`, async (payload: any) => {
             if (!payload?.signal || payload.fromUserId === currentUser.id) return;
             if (partnerId && payload.fromUserId !== partnerId) return;
@@ -164,6 +177,16 @@ export default function InAppCallScreen() {
                     const sdpOffer = await session.createOffer();
                     if (sdpOffer) {
                         sendCallSignal({ type: 'sdp-offer', sdp: sdpOffer });
+                        clearSdpRetry();
+                        let retries = 0;
+                        sdpRetryTimerRef.current = setInterval(() => {
+                            retries += 1;
+                            if (retries > 3 || !webrtcRef.current) {
+                                clearSdpRetry();
+                                return;
+                            }
+                            sendCallSignal({ type: 'sdp-offer', sdp: sdpOffer });
+                        }, 2500);
                     }
                 } else {
                     setCallStatus('connected');
@@ -178,19 +201,24 @@ export default function InAppCallScreen() {
                     setCallStatus('connected');
                 }
             } else if (sig.type === 'sdp-answer' && sig.sdp) {
+                clearSdpRetry();
                 await webrtcRef.current?.handleAnswer(sig.sdp);
                 setCallStatus('connected');
             } else if (sig.type === 'ice-candidate' && sig.candidate) {
                 await webrtcRef.current?.addIceCandidate(sig.candidate);
             } else if (sig.type === 'reject') {
+                clearSdpRetry();
                 Alert.alert('Cuộc gọi bị từ chối', `${partnerName} hiện đang bận.`);
                 closeCallScreen();
             } else if (sig.type === 'hangup') {
+                clearSdpRetry();
                 closeCallScreen();
             }
         });
 
         return () => {
+            clearSdpRetry();
+            offReconnect();
             offSignal();
             webrtcRef.current?.cleanup();
             webrtcRef.current = null;

@@ -235,6 +235,12 @@ export class WebRTCVoiceSession {
 
     async handleOfferAndCreateAnswer(remoteSdp: any): Promise<any | null> {
         if (!this.pc || !this.adapter) return null;
+        if (this.hasRemoteDesc && this.pc.localDescription) {
+            const existing = this.pc.localDescription;
+            return typeof existing.toJSON === 'function'
+                ? existing.toJSON()
+                : { type: existing.type, sdp: existing.sdp };
+        }
         const desc = new this.adapter.RTCSessionDescription(remoteSdp);
         await this.pc.setRemoteDescription(desc);
         this.hasRemoteDesc = true;

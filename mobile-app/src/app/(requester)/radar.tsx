@@ -1355,7 +1355,7 @@ export default function RequesterRadarScreen() {
                                         styles.cancelButton,
                                         canCancel
                                             ? {
-                                                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : '#ffffff',
+                                                backgroundColor: isDark ? 'rgba(239, 68, 68, 0.12)' : colors.surface,
                                                 borderColor: colors.error,
                                             }
                                             : {
