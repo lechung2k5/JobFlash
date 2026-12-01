@@ -46,6 +46,7 @@ const TECH_GROUPS = [
       { name: 'NestJS', role: 'Modular Enterprise Backend', icon: TechLogos.nestjs },
       { name: 'Prisma ORM', role: 'ACID Transaction & Row Lock', icon: TechLogos.prisma },
       { name: 'PostgreSQL + PostGIS', role: 'Spatial DB & Haversine Dispatch', icon: TechLogos.postgres },
+      { name: 'Supabase', role: 'Cloud PostgreSQL Production Host', icon: TechLogos.supabase },
       { name: 'Redis 7', role: 'Geohash Cache & Pub/Sub', icon: TechLogos.redis },
       { name: 'Socket.io', role: 'Realtime Tracking, Chat & Signal', icon: TechLogos.socketio },
       { name: 'Docker Compose', role: 'Đóng gói DB & Cache đồng bộ', icon: TechLogos.docker },

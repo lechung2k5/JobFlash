@@ -104,4 +104,10 @@ export const TechLogos = {
       <ellipse cx="16" cy="19" rx="2.2" ry="1.5" fill="#78350F" />
     </svg>
   ),
+  supabase: (
+    <svg viewBox="0 0 32 32" className="w-7 h-7" fill="none">
+      <path d="M17.8 27.2c-.7.9-2.2.4-2.2-.8V17h9.2c1.6 0 2.5 1.9 1.5 3.2l-8.5 7z" fill="#3ECF8E" />
+      <path d="M14.2 4.8c.7-.9 2.2-.4 2.2.8V15H7.2c-1.6 0-2.5-1.9-1.5-3.2l8.5-7z" fill="#249361" />
+    </svg>
+  ),
 };
